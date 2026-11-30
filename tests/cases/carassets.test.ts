@@ -316,11 +316,17 @@ test('carassets/reports: the committed reports tie the GLBs to the generated tab
     const p = `rigs/reports/${key}.report.json`
     assert(existsSync(p), `${p} must be committed`)
     const rep = JSON.parse(readFileSync(p, 'utf8')) as {
-      id: string; tris: number; scale: number; ySpread: number; glbSha256: string; rig: Record<string, unknown>
+      id: string; tris: number; scale: number; ySpread: number; tangentSanitized: number; glbSha256: string; rig: Record<string, unknown>
       worldBox: { nearZ: number; farZ: number; topY: number; tailTopY: number }
       spikeClamped: { nose: boolean; tail: boolean }
     }
     assert(rep.id === key, `${p}: report id ${rep.id} is not the rig key ${key}`)
+    // the sanitize count is durable evidence, not decoration (r5 t1: zero
+    // readers): it must be a real count, and the per-car gate above must
+    // then find NOTHING degenerate in the shipped file — "sanitized N" with
+    // a still-broken container is the lie this pairs down
+    assert(Number.isInteger(rep.tangentSanitized) && rep.tangentSanitized >= 0,
+      `${key}: tangentSanitized ${rep.tangentSanitized} is not a non-negative integer`)
     assert(rep.tris <= 60000, `${key}: ${rep.tris} tris over the 60k budget (CI never reproduced the pipeline's own gate)`)
     assert(rep.scale >= POSE.scale[0] && rep.scale <= POSE.scale[1],
       `${key}: report scale ${rep.scale} outside [${POSE.scale}] — the pipeline band is not bake-time-only anymore`)
