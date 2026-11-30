@@ -167,7 +167,7 @@ export function cloneRealCar(id: CarId, paintHex: number, spec: CarSpec): CarMod
     if (!mesh.isMesh) return
     const one = (m: THREE.Material): THREE.Material =>
       /^paint/.test(m.name ?? '') ? paintMat
-        : (m.name ?? '').includes(CAR_CONTRACT.nodePrefixes.caliper) ? caliperMat
+        : (m.name ?? '') === CAR_CONTRACT.materials.caliperPaint ? caliperMat
           : /^glass/.test(m.name ?? '') ? glassMat : m
     mesh.material = Array.isArray(mesh.material) ? mesh.material.map(one) : one(mesh.material)
     // Shadow rule (PR #21 r4, honest scope): opaque meshes cast, transparent
@@ -243,25 +243,25 @@ export function cloneRealCar(id: CarId, paintHex: number, spec: CarSpec): CarMod
     }
   }
 
-  // rear badge decal (wordmark over the tail) — gated by brandingOn(spec) at
-  // CLONE time, which decides whether the real-name decal TEXTURE is built
-  // and uploaded at all (a cost decision, not a leak: an invisible mesh
-  // reaches nobody but the console). The LIVE half of the escape hatch is
-  // Game.refreshBranding → syncFieldBadges, which flips logo-rear visibility
-  // on the running field, so a flag flip strips cars actually on track and
-  // not just the garage cards (PR #21 r4: this comment promised the on-track
-  // effect the clone gate alone could not deliver). ONE gate with the display
-  // names: the old `?? true` here defaulted the OPPOSITE way from
-  // carDisplayName — badge-printed a made-up maker while the name said
-  // fictional (PR #21 r3).
-  const logo = brandingOn(spec)
-    ? logoTexture(id, spec.identity!.maker, spec.finish.accent)
-    : null
-  if (logo) {
-    const decal = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.2), new THREE.MeshBasicMaterial({ map: logo, transparent: true, depthWrite: false }))
+  // rear badge decal (wordmark over the tail) — ALWAYS ATTACHED for cars with
+  // a real identity, visibility is the ONE gate (PR #21 r5 t6: the clone-time
+  // build gate was a second mechanism and it won — a car cloned while the
+  // flag was OFF had no logo-rear node to flip on, so syncFieldBadges could
+  // never bring its badge back and a mid-session flag flip left selectModel'ed
+  // players badge-less forever; "an invisible mesh reaches nobody" was true
+  // but also meant an absent node reaches nobody either). The texture is a
+  // small canvas upload per car; correctness of the escape hatch is worth
+  // it. Game.refreshBranding → syncFieldBadges keeps live visibility in step
+  // with brandingOn; the clone-time visible assignment covers cars built
+  // after boot (AI build, selectModel). ONE gate with the display names:
+  // the old `?? true` defaulted the OPPOSITE way from carDisplayName
+  // (PR #21 r3).
+  if (spec.identity) {
+    const decal = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.2), new THREE.MeshBasicMaterial({ map: logoTexture(id, spec.identity.maker, spec.finish.accent), transparent: true, depthWrite: false }))
     decal.name = 'logo-rear'
     decal.position.set(...rig.logoAnchor) // tail side (+z), measured tail face + 20 mm
     decal.renderOrder = 3
+    decal.visible = brandingOn(spec)
     group.add(decal) // plane normal +z ⇒ reads correctly from behind, no mirror
   }
 

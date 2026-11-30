@@ -466,14 +466,19 @@ findings. Second delta against the plan text:
   nitro and the reported `worldBox` all flow through it. The nose sign can
   no longer be re-derived (or mis-derived) per measurement — round 3 found
   an x-sign, an end-swap and a label ternary each reading the same fact.
-- Body scale is a 1st/99th-percentile of a corner cloud sampled from
-  authored LEAF nodes under their own world matrices (weld/dedup merge the
-  Sketchfab subtree into the first leaf; sampling group nodes re-baked
-  world vertices and collapsed the pose scale 10x). Lamp/badge/nitro
+- Body scale is a 1st/99th-percentile of a vertex cloud sampled from the
+  nodes that OWN meshes (any children or not; strided ≤512 samples/prim),
+  under their own world matrices. (Rounds: r3 sampled 8 bbox-corners/prim,
+  which degraded outlier rejection to raw bbox; r4 first excluded group
+  nodes entirely, which silently dropped their geometry — both stories
+  superseded.) Lamp/badge/nitro
   end-faces are the TRUE bbox extrema through `toWorld`, spike-guarded
   against the percentile surface — percentile-vs-percentile measured
   ±TARGET_LEN/2 for all six cars, which was the normalisation identity,
-  not the body.
+  not the body. A clamped TAIL fails the bake outright (r5: badge/nitro
+  anchors would otherwise ship buried in the shell and the formula asserts
+  would certify the burial); nose clamps are legal and reported through
+  `spikeClamped`.
 - Wheels ride their MEASURED hubs: `WheelHandle.hubY` from the rig, with
   `WHEEL_SINK` exported once from config (the literal lived in four sites).
   `caliperColor` left the rig table; the runtime nitro `+0.12` z-nudge left
@@ -488,3 +493,31 @@ findings. Second delta against the plan text:
   the table from the committed reports (re-hashing every GLB against its
   report first) and fails on any drift. Full re-bake determinism stays a
   local discipline, checked by hand after pipeline changes.
+
+### Round 5 (delta `fed09e6`→`67da605`, reviewer head `67da605`)
+
+The r4 gates largely REPLAYED pipeline formulas over self-declared report
+fields; round 5 made the evidence measure itself:
+
+- `carassets` decodes the shipped GLBs (POSITION included) and RE-MEASURES
+  the report: wheel hub centres + vertical radii from baked wheel vertices
+  under the vr-rig TRS as written in the container, p99 body/tail roof from
+  ALL vertices, z-extremes vs the spike window, triangle count from index
+  accessors, the scale band, and NaN-safe TANGENT checks over every prim
+  (not just the wheels). A coordinated report edit + `emit-rigs` rerun can
+  no longer pass.
+- The emit-time pose check reads the grouper TRS back off the node
+  (`getTranslation/Rotation/Scale`) instead of re-typing `toWorld` beside it
+  — a drift between the two encodings now actually fires.
+- `sanitizeTangents` treats NaN as replace-not-repair, fails on zero
+  normals, verifies post-repair, and refuses non-float32 attributes.
+- Bakes are staged (tmp + rename): a failing run cannot delete or replace
+  the committed GLB. Tail-side spike clamps FAIL the bake (anchors must not
+  ship buried); an empty tail-cluster window fails instead of silently
+  falling back to the whole-car raw roof.
+- The garage decal is ONE mechanism: always attached, visibility is the
+  only gate — selectModel during flag-off no longer loses a car's badge.
+- `car-contract.json` gained pose/badge constants; the pipeline is now a
+  CONTRACT READER too (node prefixes, material names, bands) — producers
+  were the last hard-coders. The licence `<em>` got its CSS.
+

@@ -137,7 +137,17 @@ test('identity: per-car realBranding override drops one car name (CC-BY-NC escap
     assert(identityFor('r34').realBranding === false, 'identityFor propagates a REAL-row pin (the pin beats the true default)')
     assert(brandingOn({ identity: identityFor('r34') }) === false, 'the ONE gate honours the pin — no real-name decal for a pinned car')
     assert(carDisplayName({ name: getSpec('r34').name, identity: identityFor('r34') }) === getSpec('r34').name, 'a pinned car shows its fictional name')
-  } finally { REAL_R34.realBranding = pinWas }
+  } finally {
+    // delete, not `= undefined` (PR #21 r5 t8): the REAL row has NO
+    // realBranding key at rest, and assigning undefined created an OWN key —
+    // `{ realBranding: true, ...REAL[id] }` then spread undefined over the
+    // default and identityFor('r34') was branding-less for the REST OF THE
+    // NODE PROCESS (tests/all.ts shares one process; any later test touching
+    // r34's identity would fail on the ghost of this finally).
+    if (pinWas === undefined) delete REAL_R34.realBranding
+    else REAL_R34.realBranding = pinWas
+  }
+  assert(identityFor('r34').realBranding === true, 'the restore left NO own realBranding key — r34 is branded again for later tests (r5 t8 landmine)')
   assert(brandingOn({ identity: undefined }) === false, 'no identity = no branding (both gates agree, the safe direction)')
   assert(typeof REAL.terzo.license === 'string' && REAL.terzo.license.includes('NC'), 'terzo carries the CC-BY-NC licence the per-car pin exists for')
 })

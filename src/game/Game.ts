@@ -335,10 +335,10 @@ export class Game {
     this.ui.setStandingNames(['YOU', ...this.ai.map((a) => carDisplayName(a.spec).toUpperCase())])
   }
 
-  /** The clone-time gate bakes decal TEXTURES; visibility is the LIVE half of
-   *  the escape hatch — flipping the flag on a running page must strip the
-   *  field's badges too, not just the garage labels (PR #21 r4: the old
-   *  comment claimed on-track coverage refreshBranding never gave the cars) */
+  /** visibility is the ONE branding gate for the on-track decal (r5: the
+   *  clone-time build gate was removed — decals now always exist, so this
+   *  flip covers every car regardless of when it was cloned; a flag-off
+   *  build simply starts with them all hidden) */
   private syncFieldBadges(): void {
     const field: Array<[CarModel, CarSpec]> = [[this.car, this.selectedSpec], ...this.ai.map((a, i): [CarModel, CarSpec] => [this.aiCars[i], a.spec])]
     for (const [car, spec] of field) {

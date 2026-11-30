@@ -726,8 +726,11 @@ try {
           decalFacedBack,
         }
         // REAL_BRANDING is the trademark escape hatch: a flag-off clone must
-        // carry NO maker badge on track (PR #21 review — the decal was once
-        // ungated, so flag-off still raced with NISSAN/PORSCHE/LAMBORGHINI).
+        // SHOW NO maker badge on track. Since r5 the decal is ONE mechanism —
+        // always attached, visibility is the only gate — so this asserts the
+        // node EXISTS (a lost clone-time build once made badges un-restorable)
+        // AND is invisible while the flag is off (a visible one here would
+        // race NISSAN/PORSCHE/LAMBORGHINI under a documented flag-off build).
         // save/restore, never pin: REAL_BRANDING=false is a documented
         // build, and restoring `true` here both broke that build's audit
         // and leaked branding ON into every later rec of the run (r3).
@@ -735,10 +738,10 @@ try {
         try {
           d.setRealBranding(false)
           const offCar = d.buildCar(0xf27a1e, spec)
-          let offBadge = false
-          offCar.group.traverse((o) => { if (o.name === 'logo-rear') offBadge = true })
+          let badgeN = 0, badgeVis = 0
+          offCar.group.traverse((o) => { if (o.name === 'logo-rear') { badgeN++; if (o.visible) badgeVis++ } })
           d.disposeCarTree(offCar.group)
-          out[spec.id].logoFlagOff = !offBadge
+          out[spec.id].logoFlagOff = badgeN === 1 && badgeVis === 0
         } finally { d.setRealBranding(brandWas) }
         d.disposeCarTree(car.group)
         // cache-survives-dispose: a retired clone must not blank the cache
@@ -755,7 +758,7 @@ try {
     const ids = Object.keys(rigsOut)
     const bad = ids.filter((id) => !Object.values(rigsOut[id]).every(Boolean))
     rec('glb-rigs-integrity', ids.length === 6 && bad.length === 0,
-      bad.length === 0 ? `all six GLB clones pass the rig contract (pivots, spin reparenting, brake-under-wheel, grounded, radii, hubY rides the measured hub, geometry front-at-−z, paint bound to meshes, logo on, logo GONE flag-off, nitro, clone shares template geometry, glow planes match the lampGlow flag BOTH ways, brake disc + caliper DoubleSide, badge faces +z, cache-survives-dispose)`
+      bad.length === 0 ? `all six GLB clones pass the rig contract (pivots, spin reparenting, brake-under-wheel, grounded, radii, hubY rides the measured hub, geometry front-at-−z, paint bound to meshes, logo on, logo node present-but-hidden flag-off, nitro, clone shares template geometry, glow planes match the lampGlow flag BOTH ways, brake disc + caliper DoubleSide, badge faces +z, cache-survives-dispose)`
         : `failed flags: ${bad.map((id) => `${id}: ${Object.entries(rigsOut[id]).filter(([, v]) => !v).map(([k]) => k).join(',')}`).join(' | ')}`)
   }
 
@@ -1074,15 +1077,15 @@ try {
   const cardText = await pKeys.evaluate(() => {
     const d = window.__dbg
     const texts = () => Array.from(document.querySelectorAll('#model-cards .model-card b')).map((b) => b.textContent)
+    const lic = () => Array.from(document.querySelectorAll('#model-cards .model-card em')).map((e) => e.textContent)
     const want = (on) => d.CAR_SPECS.map((s) => (on && s.identity?.realBranding ? s.identity.name : s.name).toUpperCase())
     const on0 = d.getRealBranding()
-    const res = { boot: texts() }
+    const res = { boot: texts(), bootLic: lic() }
     try {
-      d.setRealBranding(false); res.off = texts()
-      d.setRealBranding(true); res.on = texts()
+      d.setRealBranding(false); res.off = texts(); res.offLic = lic() // r5 t7: the licence line must be measured WHILE OFF too —
+      d.setRealBranding(true); res.on = texts(); res.onLic = lic()   // "unconditional" tested only at boot-ON proves nothing
     } finally { d.setRealBranding(on0) }
-    const lic = () => Array.from(document.querySelectorAll('#model-cards .model-card em')).map((e) => e.textContent)
-    return { ...res, on0, bootLic: lic(), wantLic: d.CAR_SPECS.map((s) => s.identity?.license ?? ''), wantOn: want(true), wantOff: want(false) }
+    return { ...res, on0, wantLic: d.CAR_SPECS.map((s) => s.identity?.license ?? ''), wantOn: want(true), wantOff: want(false) }
   }).catch(() => null)
   if (cardText) {
     const ok = cardText.boot.join() === (cardText.on0 ? cardText.wantOn : cardText.wantOff).join() // r4: boot was hard-coded ON — the documented REAL_BRANDING=false build failed a correct-state rec
@@ -1090,34 +1093,49 @@ try {
       && cardText.on.join() === cardText.wantOn.join()
     rec('branding-text-cards-both-ways', ok,
       `card <b> labels follow the flag live (six cards): boot first = ${JSON.stringify(cardText.boot[0])}, flag-off = ${JSON.stringify(cardText.off[0])}, flag-back = ${JSON.stringify(cardText.on[0])} — setRealBranding must fire refreshModelCards`)
-    rec('attribution-license-on-cards',
-      cardText.bootLic.length === 6 && cardText.bootLic.join() === cardText.wantLic.join() && cardText.wantLic.every((t) => typeof t === 'string' && t.length > 0),
-      `every garage card renders its identity.license attribution line unconditionally (CC attribution is a licence condition, not a branding surface): ${JSON.stringify(cardText.bootLic.slice(0, 2))}… (PR #21 r4: ASSETS.md claimed in-game credit while no code rendered it)`)
-  } else rec('branding-text-cards-both-ways', false, 'evaluate threw — card text unverified')
+    const licOk = cardText.wantLic.length === 6 && cardText.wantLic.every((t) => typeof t === 'string' && t.length > 0)
+      && [cardText.bootLic, cardText.offLic, cardText.onLic].every((lics) => lics.length === 6 && lics.join() === cardText.wantLic.join())
+    rec('attribution-license-on-cards', licOk,
+      `every garage card renders its identity.license attribution line in ALL THREE flag states — boot, flag-OFF and flag-back (CC attribution is a licence condition; a regression that gates <em> on branding shows up here, r5 t7): ${JSON.stringify(cardText.offLic.slice(0, 2))}… (PR #21 r4: ASSETS.md claimed in-game credit while no code rendered it)`)
+  } else { // r5 t7: an evaluate throw must not retire the CC-attribution rec silently (the f07 class, this round's own lesson)
+    rec('branding-text-cards-both-ways', false, 'evaluate threw — card text unverified')
+    rec('attribution-license-on-cards', false, 'evaluate threw — CC attribution line unverified')
+  }
 
-  // live-field branding (r4): cards re-render on a flag flip, but the RACE
-  // field used to keep its badges — the escape hatch must cover the cars
-  // actually on track. Counts visible logo-rear per live car group BOTH ways,
-  // expectations derived per car from brandingOn (a pinned car expects 0).
+  // live-field branding (r4 + r5 t6): decals now ALWAYS exist — the rec
+  // asserts node EXISTENCE (ex=1) as well as visibility, so "badge hidden by
+  // policy" can never again be confused with "badge never built". Between the
+  // flips the player is selectModel'ed WHILE the flag is OFF: the old
+  // clone-time build gate lost that car's decal forever, and a boot-OFF build
+  // (documented!) made the old rec vacuous because want-vs-absence matched.
   const liveBadge = await pKeys.evaluate(() => {
     const d = window.__dbg
     const groups = () => [d.game.car, ...d.game.aiCars]
-    const visibleBadges = (car) => { let n = 0; car.group.traverse((o) => { if (o.name === 'logo-rear' && o.visible) n++ }); return n }
-    const snapshot = () => groups().map((c) => visibleBadges(c))
+    const badgeState = (car) => { let ex = 0, vis = 0; car.group.traverse((o) => { if (o.name === 'logo-rear') { ex++; if (o.visible) vis++ } }); return { ex, vis } }
+    const snapshot = () => groups().map(badgeState)
     const specs = () => [d.game.selectedSpec, ...d.game.ai.map((a) => a.spec)]
     const on0 = d.getRealBranding()
-    const want = specs().map((s) => (d.brandingOn(s) ? 1 : 0))
-    let off = null, back = null
+    const originalId = d.game.selectedSpec.id
+    const swapId = ['centenario', 'terzo', 's15', 'r34'].find((x) => x !== originalId) ?? 's15'
+    let off = null, back = null, wantOn = null, swappedTo = null, offSwap = null, backSwap = null
     try {
       d.setRealBranding(false); off = snapshot()
-      d.setRealBranding(true); back = snapshot()
-    } finally { d.setRealBranding(on0) }
-    return { off, back, want }
+      swappedTo = window.__selectModel(swapId)
+      offSwap = badgeState(d.game.car)
+      d.setRealBranding(true)
+      back = snapshot(); backSwap = badgeState(d.game.car)
+      wantOn = specs().map((s) => (d.brandingOn(s) ? 1 : 0))
+    } finally { d.setRealBranding(on0); window.__selectModel(originalId) }
+    return { off, back, backSwap, offSwap, wantOn, swapId, swappedTo }
   }).catch(() => null)
   if (liveBadge) {
-    rec('branding-live-field-badges',
-      liveBadge.off.every((n) => n === 0) && liveBadge.back.join() === liveBadge.want.join(),
-      `live field (player + 5 AI) visible badge count flag-off = ${JSON.stringify(liveBadge.off)} (all 0 — refreshBranding must sync logo-rear visibility on the field), flag-back = ${JSON.stringify(liveBadge.back)} vs per-car brandingOn = ${JSON.stringify(liveBadge.want)} (PR #21 r4)`)
+    const ok = liveBadge.off.every((s) => s.ex === 1 && s.vis === 0)
+      && liveBadge.back.every((s, i) => s.ex === 1 && s.vis === liveBadge.wantOn[i])
+      && liveBadge.swappedTo === liveBadge.swapId
+      && liveBadge.offSwap.ex === 1 && liveBadge.offSwap.vis === 0
+      && liveBadge.backSwap.ex === 1 && liveBadge.backSwap.vis === 1
+    rec('branding-live-field-badges', ok,
+      `decals exist always (ex=1 — ONE mechanism since r5), visibility is the gate both ways: flag-off vis=${JSON.stringify(liveBadge.off.map((s) => s.vis))}, flag-back vis=${JSON.stringify(liveBadge.back.map((s) => s.vis))} vs brandingOn=${JSON.stringify(liveBadge.wantOn)}; and a player selectModel'ed WHILE flag-off gets its badge on flip-back (node pre-existed, ${liveBadge.backSwap.vis}) — the old clone-time gate lost it (PR #21 r5 t6)`)
   } else rec('branding-live-field-badges', false, 'evaluate threw — live field badge state unverified')
   // ---- PR review R3-2: reconcileAiColours WIRING coverage (core-only pins
   // stayed green under the reviewer's mutations). pKeys is back on the idle
