@@ -1,7 +1,7 @@
 {
   "id": "terzo",
-  "bytes": 1626516,
-  "tris": 42875,
+  "bytes": 1632508,
+  "tris": 42234,
   "wheels": {
     "fl": {
       "prims": 4,
@@ -48,7 +48,7 @@
       "bottom": 0.017
     }
   },
-  "scale": 1.389,
+  "scale": 1.3889,
   "bakedPaint": false,
   "rig": {
     "wheelRadius": [
@@ -61,56 +61,57 @@
       [
         -0.925,
         0.338,
-        -1.417
+        -1.416
       ],
       [
         0.93,
         0.338,
-        -1.417
+        -1.416
       ],
       [
-        -0.887,
+        -0.886,
         0.367,
-        1.476
+        1.478
       ],
       [
         0.882,
         0.367,
-        1.476
+        1.478
       ]
     ],
     "groundClearance": 0.027,
     "bakedPaint": false,
     "lampGlow": false,
     "lampZ": [
-      -2.481,
-      2.483
+      -2.479,
+      2.485
     ],
     "logoAnchor": [
       0,
       0.377,
-      2.491
+      2.493
     ],
     "nitroAnchor": [
       [
         -0.18,
         0.136,
-        2.321
+        2.323
       ],
       [
         0.18,
         0.136,
-        2.321
+        2.323
       ]
     ]
   },
-  "glbSha256": "b55f134be3bbe97e13e02065ac6a4eaa82eade8a177ceb51b32541cb1a151799",
+  "glbSha256": "cf5b1ca8810012a259ba7783606014ab35f207791273f4788f94e8020794c1f0",
   "worldBox": {
-    "nearZ": -2.469,
-    "farZ": 2.471,
-    "topY": 1.015,
+    "nearZ": -2.467,
+    "farZ": 2.473,
+    "topY": 1.016,
     "tailTopY": 0.822
   },
+  "ySpread": 0.028,
   "spikeClamped": {
     "nose": false,
     "tail": false

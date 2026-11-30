@@ -30,8 +30,8 @@
  * and mislabelled L/R hubs shipped). `npm run optimize-cars && npm run
  * emit-rigs` is the full asset rebuild. Tuning knobs live in CARS below.
  * ----------------------------------------------------------------------- */
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { NodeIO, Accessor } from '@gltf-transform/core'
@@ -45,6 +45,15 @@ import { MeshoptSimplifier } from 'meshoptimizer'
 const CONTRACT = JSON.parse(readFileSync(new URL('../src/assets/car-contract.json', import.meta.url), 'utf8'))
 const MAT_BRAKE_DISC = CONTRACT.materials.brakeDisc
 const MAT_CALIPER_PAINT = CONTRACT.materials.caliperPaint
+// node prefixes come from the contract too (PR #21 r5: the producer here was
+// the last hardcode — rename a prefix in the JSON and the runtime gates move
+// while the pipeline keeps emitting the old names under a "single source"
+// that lied).
+const P = CONTRACT.nodePrefixes
+const SYNTH_NODE_RE = new RegExp(`^(${P.wheel}|${P.brake}|${P.caliper})-`)
+const WHEEL_NODE_RE = new RegExp(`^${P.wheel}-`)
+const SYNTH_NAME_RE = new RegExp(`^(${P.wheel}|${P.brake}|${P.caliper})`)
+const POSE = CONTRACT.pose
 import sharp from 'sharp'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -98,7 +107,7 @@ const CARS = {
     drop: '^plane_0$|license|logo|coat', glass: 'window|glass',
   },
 }
-const TARGET_LEN = 4.55 // matches the procedural footprint (spec: undistorted uniform scale)
+const TARGET_LEN = POSE.targetLen // matches the procedural footprint (spec: undistorted uniform scale)
 const CORNERS = ['fl', 'fr', 'rl', 'rr']
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS)
 
@@ -393,8 +402,8 @@ async function processCar(id) {
   for (const corner of CORNERS) {
     const byPrim = cornerGroups.get(corner)
     if (!byPrim || byPrim.size === 0) fail(`${id}: no wheel triangles for ${corner} (${triPool.length} harvested) — tune CARS.${id}`)
-    const pivot = doc.createNode(`wheel-${corner}-lr`)
-    const mesh = doc.createMesh(`wheel-${corner}-lr`)
+    const pivot = doc.createNode(`${P.wheel}-${corner}-lr`)
+    const mesh = doc.createMesh(`${P.wheel}-${corner}-lr`)
     pivot.setMesh(mesh)
     scene.addChild(pivot)
     const box = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] }
@@ -415,9 +424,9 @@ async function processCar(id) {
 
     // synthesized brake disc + caliper (tests require brake-<c>-lr under the wheel)
     const [cx, cy, cz] = center
-    const brake = buildDiscMesh(doc, `brake-${corner}-lr`, radius * 0.72, cx, cy, cz)
+    const brake = buildDiscMesh(doc, `${P.brake}-${corner}-lr`, radius * 0.72, cx, cy, cz)
     pivot.addChild(brake)
-    const cal = buildCaliperMesh(doc, `caliper-${corner}-lr`, radius, cx, cy, cz, Math.sign(cx) || 1)
+    const cal = buildCaliperMesh(doc, `${P.caliper}-${corner}-lr`, radius, cx, cy, cz, Math.sign(cx) || 1)
     pivot.addChild(cal)
   }
   // empty the consumed source meshes in place — non-candidate children keep
@@ -467,7 +476,7 @@ async function processCar(id) {
   const bodySample = [] // { node, mat } per mesh-owning non-wheel node, pre-strip
   for (const { node, mat } of sceneNodes(doc)) {
     if (!node.getMesh() || node.getMesh().listPrimitives().length === 0) continue
-    if (/^(wheel-|brake-|caliper-)/.test(node.getName() ?? '')) continue
+    if (SYNTH_NODE_RE.test(node.getName() ?? '')) continue
     bodySample.push({ node, mat })
   }
   const MICRO_TRIS = 64, MICRO_DIAG = 0.12
@@ -516,24 +525,41 @@ async function processCar(id) {
     }
   }
   if (microTris > 0) console.log(`[cars] ${id}: micro-strip removed ${microTris} garnish tris`)
-  const trisOf = () => doc.getRoot().listMeshes().reduce((a, m) => a + m.listPrimitives().reduce((b, p) => b + primTris(p), 0), 0)
-  let tris = trisOf()
-  for (let i = 0; i < 6 && tris > cfg.tris; i++) {
+  // SCENE-REACHABLE, UNIQUE meshes: (a) document meshes no node references
+  // are excluded — wheel rebuilds orphan prims after the last prune, and
+  // 930 shipped 1945 such phantom tris in the report that no container walk
+  // can reproduce; (b) a mesh shared under two nodes counts ONCE — it is
+  // one definition in the GLB, and the container-side tie-in must be able
+  // to replay this number exactly (r5: the old listMeshes() walk failed
+  // both ways against the shipped 930).
+  const trisOf = () => {
+    const seen = new Set()
+    let t = 0
+    for (const { node } of sceneNodes(doc)) {
+      const mesh = node.getMesh()
+      if (!mesh || seen.has(mesh)) continue
+      seen.add(mesh)
+      t += mesh.listPrimitives().reduce((b, p) => b + primTris(p), 0)
+    }
+    return t
+  }
+  let preTrim = trisOf()
+  for (let i = 0; i < 6 && preTrim > cfg.tris; i++) {
     // meshopt aims for ratio of the CURRENT count; repeat passes only if its
     // error cap stopped it short (ratio of the target/current, single shot)
-    await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(0.95, cfg.tris / tris), error: (cfg.error ?? 1e-3) * Math.pow(4, i) }))
+    await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(0.95, cfg.tris / preTrim), error: (cfg.error ?? 1e-3) * Math.pow(4, i) }))
     const next = trisOf()
-    if (next >= tris) break
-    tris = next
+    if (next >= preTrim) break
+    preTrim = next
   }
-  if (tris > 60000) console.warn(`[cars] ${id}: ${tris} tris before wheel trim (over the 60k cap)`)
+  if (preTrim > 60000) console.warn(`[cars] ${id}: ${preTrim} tris before wheel trim (over the 60k cap)`)
   // NB: no flatten() — it would merge the canonical wheel/brake nodes away.
   // Wheels spin: they can carry far fewer tris than a still body would allow,
   // and tire tread / bolt fields are the prims meshopt refuses to crack open.
   {
     const wheelPrims = []
     for (const node of doc.getRoot().listNodes()) {
-      if (!/^wheel-/.test(node.getName() ?? '') || !node.getMesh()) continue
+      if (!WHEEL_NODE_RE.test(node.getName() ?? '') || !node.getMesh()) continue
       for (const p of node.getMesh().listPrimitives()) if (p.getMaterial()?.getName() !== MAT_BRAKE_DISC && p.getMaterial()?.getName() !== MAT_CALIPER_PAINT) wheelPrims.push(p)
     }
     const wheelTris = wheelPrims.reduce((a, p) => a + primTris(p), 0)
@@ -544,8 +570,12 @@ async function processCar(id) {
       console.log(`[cars] ${id}: wheels ${wheelTris} -> ${wheelPrims.reduce((a, p) => a + primTris(p), 0)} tris (spin budget ${budget})`)
     }
   }
-  tris = trisOf()
-  if (tris > 60000) fail(`${id}: ${tris} tris after wheel trim — above the 60k hard cap`)
+  // The REPORTED tris is measured at WRITE time (see the staged write),
+  // never here: dedup(), the paint-mask pass and the sub-floor drop all
+  // mutate the scene after this point, and a mid-pipeline number could never
+  // be reproduced from the shipped container (r5: 930's report led the
+  // container by 1945 orphan/shared tris). The hard 60k cap runs on the
+  // final count at the staged bytes.
   await doc.transform(dedup())
 
   // 4. paint mask (hue-similarity) + glass rename
@@ -576,7 +606,7 @@ async function processCar(id) {
   for (const mat of doc.getRoot().listMaterials()) {
     const name = mat.getName() ?? ''
     if (glassRe?.test(name)) { if (!/^glass/.test(name)) mat.setName(`glass-${glassN++}`); continue }
-    if (/^(wheel|brake|caliper)/.test(name)) continue
+    if (SYNTH_NAME_RE.test(name)) continue
     // alpha-blended backstop: Sketchfab glass is often just "Material.006"
     // (BLEND + low opacity + transmission) — name matching misses it, and the
     // runtime glass-tint pass keys on the glass- name.
@@ -635,7 +665,7 @@ async function processCar(id) {
   const bodyPts = []
   for (const { node, mat } of sceneNodes(doc)) {
     if (!node.getMesh() || node.getMesh().listPrimitives().length === 0) continue
-    if (/^(wheel-|brake-|caliper-)/.test(node.getName() ?? '')) continue
+    if (SYNTH_NODE_RE.test(node.getName() ?? '')) continue
     if (!keepNodes.has(node)) continue // authored leaves only (husks/strays out)
     const b = meshBBox(node.getMesh(), mat)
     // fully-sub-floor strays — paint-shop decals, jack stands, parking lines —
@@ -684,10 +714,10 @@ async function processCar(id) {
   // silently wrong scale ships wheels outside physics' expectations with
   // every relative gate still green. These bounds define "the measurement
   // measured the car" — outside them the pipeline FAILS, it does not guess.
-  if (!(scale >= 0.5 && scale <= 2.5))
-    fail(`${id}: pose scale ${scale.toFixed(3)} outside [0.5, 2.5] — bodyLen ${bodyLen.toFixed(2)} m from ${bodyPts.length} cloud points; review node layout / sampling`)
-  if (!(bodyLen >= 3.0 && bodyLen <= 6.5))
-    fail(`${id}: bodyLen ${bodyLen.toFixed(2)} m outside [3.0, 6.5] — the percentile cloud is not the car body`)
+  if (!(scale >= POSE.scale[0] && scale <= POSE.scale[1]))
+    fail(`${id}: pose scale ${scale.toFixed(3)} outside [${POSE.scale}] — bodyLen ${bodyLen.toFixed(2)} m from ${bodyPts.length} cloud points; review node layout / sampling`)
+  if (!(bodyLen >= POSE.bodyLen[0] && bodyLen <= POSE.bodyLen[1]))
+    fail(`${id}: bodyLen ${bodyLen.toFixed(2)} m outside [${POSE.bodyLen}] — the percentile cloud is not the car body`)
   const rootScene = doc.getRoot().listScenes()[0]
   // SIT ON THE WHEELS: the tyre contact patch at y=0 is the one pose physics
   // promises. A splitter hanging below the contact patch (s15, Centenario —
@@ -721,12 +751,29 @@ async function processCar(id) {
   // the grouper TRS and toWorld are TWO ENCODINGS OF ONE POSE — the GLB
   // bakes vertices through the TRS, every table number comes from toWorld.
   // They must agree to the micrometre or wheels float while every
-  // table-reading gate stays green (PR #21 r4: the last delta had to edit
-  // both in lockstep by hand; this makes drift impossible to ship).
+  // table-reading gate stays green. The check re-reads the TRS AS SET on the
+  // node (getTranslation/getRotation/getScale) and composes it — reading
+  // back from the node is the whole point (PR #21 r4 n14: the first version
+  // retyped toWorld's algebra beside the check, comparing toWorld against
+  // itself, a tautology that could never fire when setTranslation/setRotation
+  // drifted).
+  const gT = grouper.getTranslation()
+  const gR = grouper.getRotation()
+  const gS = grouper.getScale()
+  const bake = (p) => {
+    const v = [p[0] * gS[0], p[1] * gS[1], p[2] * gS[2]]
+    const [x, y, z, w] = gR
+    const cr = [y * v[2] - z * v[1], z * v[0] - x * v[2], x * v[1] - y * v[0]]
+    const t = [2 * cr[0], 2 * cr[1], 2 * cr[2]]
+    return [
+      v[0] + w * t[0] + (y * t[2] - z * t[1]) + gT[0],
+      v[1] + w * t[1] + (z * t[0] - x * t[2]) + gT[1],
+      v[2] + w * t[2] + (x * t[1] - y * t[0]) + gT[2],
+    ]
+  }
   for (const c of CORNERS) {
     const p = wheelReport[c].center
-    const q = nosePlusZ ? [-p[0], p[1], -p[2]] : p
-    const g = [q[0] * scale + sgn * wheelMid[0] * scale, q[1] * scale - sitRef * scale, q[2] * scale + sgn * bodyMidZ * scale]
+    const g = bake(p)
     const w = toWorld(p)
     if (g.some((v, i) => Math.abs(v - w[i]) > 1e-6))
       fail(`${id}: grouper TRS drifted from toWorld at ${c} — baked ${g.map((x) => x.toFixed(4))} vs table ${w.map((x) => x.toFixed(4))}`)
@@ -747,7 +794,7 @@ async function processCar(id) {
   const band = TARGET_LEN / 2 // == |toWorld(p99)| exactly: (p99−mid)·scale with
   // scale = TARGET_LEN/(p99−p1) is the normalisation identity, see the
   // comment above. It is the spike CEILING, never a measurement.
-  const SPIKE_TOL = 0.25
+  const SPIKE_TOL = POSE.spikeTol
   const spikeClamped = { nose: false, tail: false }
   const endFace = (v, side) => {
     if (Math.abs(v) <= band + SPIKE_TOL) return v
@@ -757,13 +804,37 @@ async function processCar(id) {
   }
   const bodyNearZ = endFace(Math.min(...endPairs), 'nose')
   const bodyFarZ = endFace(Math.max(...endPairs), 'tail')
+  // A clamped TAIL is a review event, not a ship (PR #21 r5 t5): logoAnchor
+  // z and nitroAnchor z derive from bodyFarZ, so a percentile-clamped tail
+  // would bake the badge and the flame origins INSIDE the real shell (fins
+  // > band + SPIKE_TOL), and the carassets anchor-formula asserts would
+  // faithfully certify the burial. No shipped car tail-clamps today; if a
+  // partner model does, fix the drop list or add an explicit per-car anchor
+  // policy — do not ship anchors the eye will call a bug. Nose-side clamps
+  // stay legal: only lampZ derives from them, every shipped lampGlow is
+  // false, and the glow plane rides the measured percentile surface.
+  if (spikeClamped.tail)
+    fail(`${id}: tail extremum exceeds the percentile surface by > ${SPIKE_TOL} m — badge/nitro anchors would bake inside the shell; review the drop list`)
   // roof height off the percentile too (PR #21 r4): the raw max[Y] let an
   // antenna survive pruning and report the 930's topY as 2.049 against
   // 0.96–1.33 for the other five — anchors capped by "roof" rode the spire.
   const bodyTopY = (percentile(bodyPts, 1, 0.99) - sitRef) * scale
-  // tail-cluster roof for the badge height (needs bodyFarZ, so after endFace)
-  const tailPts = bodyPts.filter((p) => toWorld(p)[2] >= bodyFarZ - 0.35)
-  const tailTopY = ((tailPts.length ? percentile(tailPts, 1, 0.99) : max[1]) - sitRef) * scale
+  // how far the raw sampled cloud tops the p99 roof — durable evidence that
+  // the percentile is not being dragged by a >1%-mass spire (strided
+  // sampling weights SAMPLES, not area; PR #21 r5 t12). Beyond the warn
+  // threshold a human looks at the frame before the table ships; the
+  // carassets tie-in re-measures p99 from ALL vertices as the hard check.
+  const ySpread = +(((Math.max(...bodyPts.map((p) => p[1])) - sitRef) * scale) - bodyTopY).toFixed(3)
+  if (ySpread > POSE.ySpikeWarn) console.warn(`[cars] ${id}: raw cloud max[Y] sits ${ySpread} m above the p99 roof — a small prim dominates the 1% tail; inspect the topY-derived anchors`)
+  // tail-cluster roof for the badge height (needs bodyFarZ, so after endFace).
+  // An EMPTY window is a measurement failure, not a fallback (PR #21 r5 t4):
+  // the old `: max[1]` silently returned the whole-car raw roof — the very
+  // antenna value r4 removed from bodyTopY — and the badge rode it, report
+  // still claiming "p99 tail roof". Fail and raise the sample cap instead.
+  const tailPts = bodyPts.filter((p) => toWorld(p)[2] >= bodyFarZ - CONTRACT.badge.tailWindow)
+  if (tailPts.length === 0)
+    fail(`${id}: tail cluster empty (no sampled vertex within ${CONTRACT.badge.tailWindow} m of the tail face) — striding skipped the tail; raise the sample cap`)
+  const tailTopY = (percentile(tailPts, 1, 0.99) - sitRef) * scale
 
   // 7. write + budgets + report
   // TANGENT guard (PR #21 r4 audit): Sketchfab wheel bakes export sidewall
@@ -774,11 +845,30 @@ async function processCar(id) {
   // left of x≈960 while the mesh's own data looked spotless. Fix once, in
   // the durable artifact: Gram-Schmidt every TANGENT against its NORMAL
   // (stable perpendicular for fully-parallel pairs).
-  const tangentFixed = sanitizeTangents(doc)
+  const tangentFixed = sanitizeTangents(doc, id)
   if (tangentFixed) console.log(`[cars] ${id}: sanitized ${tangentFixed} degenerate tangent vertex/vertices`)
+  // STAGED write (PR #21 r5 t13): the bake lands in a tmp sibling; the
+  // budgets gate the STAGED bytes; only then rename over the tracked GLB.
+  // The old order wrote public/models/<id>.glb first and rmSync'd it when a
+  // budget check failed — one over-budget partner deleted the committed
+  // asset from the working tree (next suite red with ENOENT, wrong blame).
+  // The tmp suffix matches the *.tmp gitignore, like emit-rigs' staging.
   const out = join(OUT, `${id}.glb`)
-  await io.write(out, doc)
-  const bytes = readFileSync(out).byteLength
+  const staged = `${out}.${randomUUID()}.tmp`
+  // writeBinary, NOT io.write(staged): NodeIO picks GLB-vs-text-gltf from
+  // the file EXTENSION (/\.glb$/), and a .tmp staged path silently became a
+  // TEXT glTF plus a sidecar .bin of loose textures sprayed into
+  // public/models (r5 self-catch: the first staged bake wrote a 69 KB
+  // `{"asset"` file over the tracked GLB). writeBinary returns the exact
+  // bytes we stage and hash — one buffer, no format inference, no race.
+  const stagedBuf = Buffer.from(await io.writeBinary(doc))
+  writeFileSync(staged, stagedBuf)
+  const bytes = stagedBuf.byteLength
+  // tris is measured HERE, on the exact document those bytes came from —
+  // the container-side tie-in decodes the same bytes and must replay this
+  // number digit for digit (r5: the mid-pipeline measure shipped reports
+  // 1945 tris away from their own GLB)
+  const tris = trisOf()
   const rig = {
     wheelRadius: CORNERS.map((c) => +(wheelReport[c].radius * scale).toFixed(3)),
     // WORLD space, emitted through the ONE pose transform above (nose
@@ -805,7 +895,7 @@ async function processCar(id) {
     // constant and the badge floated at spoiler height over low decks
     // (PR #21 r4: every committed report had logoY === gc + 0.35). Floored
     // at gc + 0.08 so a measurement near the road cannot bury the decal.
-    logoAnchor: [0, +Math.max(groundClearance + 0.08, Math.min(groundClearance + 0.35, tailTopY - 0.05)).toFixed(3), +(bodyFarZ + 0.02).toFixed(3)],
+    logoAnchor: [0, +Math.max(groundClearance + CONTRACT.badge.minAboveGc, Math.min(groundClearance + CONTRACT.badge.maxAboveGc, tailTopY - CONTRACT.badge.tailUnder)).toFixed(3), +(bodyFarZ + 0.02).toFixed(3)],
     // nitro nozzles MEASURED at the tail face, 150 mm inboard so the 1.1 m
     // cone (which grows toward +z from its origin) spits its plume out of the
     // bumper: the old TARGET_LEN/2 − 0.05 constant put the 930's flame origin
@@ -820,10 +910,13 @@ async function processCar(id) {
     // them, then regenerates CarRigs.ts byte-for-byte — a hand-edited table
     // or an out-of-sync GLB both fail the unit suite (PR #21 r3: reports
     // lived only in disposable build/, so the table was unregeneratable in CI).
-    glbSha256: createHash('sha256').update(readFileSync(out)).digest('hex'),
+    glbSha256: createHash('sha256').update(stagedBuf).digest('hex'),
     // orientation-agnostic world box (percentile body box, scaled) — the
     // evidence the runtime wheel/anchor checks compare against.
     worldBox: { nearZ: +bodyNearZ.toFixed(3), farZ: +bodyFarZ.toFixed(3), topY: +bodyTopY.toFixed(3), tailTopY: +tailTopY.toFixed(3) },
+    // raw sampled max[Y] minus the p99 roof (see the warn above) — durable
+    // evidence for how close a spire rode the percentile (PR #21 r5 t12)
+    ySpread,
     // which end-face sides exceeded the percentile ceiling (null/false today;
     // durable evidence the anchors were measured, not clamped guesses)
     spikeClamped,
@@ -834,10 +927,12 @@ async function processCar(id) {
   // committed evidence — the ONE report location (PR #21 r4: the old
   // build/cars twin was gitignored and header :24 led maintainers there).
   // CI ties public/models/<id>.glb to glbSha256 and re-derives CarRigs.ts.
-  // Budget gates run FIRST: a failing run must not leave a self-consistent
-  // GLB+report pair (hash included) in the tracked tree.
-  if (tris > 60000) { rmSync(out, { force: true }); fail(`${id}: tri budget exceeded (${tris} > 60000)`) }
-  if (bytes > 4 * 1024 * 1024) { rmSync(out, { force: true }); fail(`${id}: ${(bytes / 1e6).toFixed(1)} MB > 4 MB per-car budget — drop texture size or tri budget`) }
+  // Budget gates run FIRST, on the STAGED bytes: a failing run must not
+  // leave a self-consistent GLB+report pair (hash included) in the tracked
+  // tree, and must not touch the previously committed GLB either.
+  if (tris > 60000) { rmSync(staged, { force: true }); fail(`${id}: tri budget exceeded (${tris} > 60000)`) }
+  if (bytes > 4 * 1024 * 1024) { rmSync(staged, { force: true }); fail(`${id}: ${(bytes / 1e6).toFixed(1)} MB > 4 MB per-car budget — drop texture size or tri budget`) }
+  renameSync(staged, out)
   writeFileSync(join(root, 'rigs', 'reports', `${id}.report.json`), JSON.stringify(report, null, 2))
   console.log(`[cars] ${id}: ${(bytes / 1e6).toFixed(1)} MB, ${tris} tris, bakedPaint=${bakedPaint}, rig:`)
   console.log(`  ${id}: ${JSON.stringify(rig)},`)
@@ -849,37 +944,74 @@ async function processCar(id) {
  * spire in the source mesh, so they read percentiles, never a raw bbox. */
 /**
  * Repair degenerate TANGENTs across the document (see call site). A tangent
- * parallel to the normal (|dot|≈1) makes the normalMap shader's bitangent
- * NaN. Gram-Schmidt restores it; a fully parallel pair (tangent ∥ ±normal,
- * where Gram-Schmidt collapses to zero) gets a stable perpendicular built
- * from the least-axis-aligned vector. Returns the number of vertices fixed.
+ * parallel to the normal (|dot|≈1), a NaN component, or a zero NORMAL makes
+ * the normalMap shader's bitangent NaN. Gram-Schmidt restores the parallel
+ * pair; NaN is unfixable data so it is REPLACED with a clean perpendicular
+ * (the old code fed NaN through Gram-Schmidt, wrote NaN back and counted the
+ * vertex as fixed — PR #21 r5 t1); a zero normal cannot be repaired toward
+ * anything, so the car FAILS rather than ship a shader bomb. Every pass ends
+ * with a full re-scan: one surviving degenerate/NaN vertex aborts the bake.
+ * The gate scope is the whole document — carassets re-checks every TANGENT
+ * prim too, not just the wheels (930 ships three TANGENT prims outside them).
  */
-function sanitizeTangents(doc) {
+function sanitizeTangents(doc, id) {
   let fixed = 0
   for (const mesh of doc.getRoot().listMeshes()) {
     for (const prim of mesh.listPrimitives()) {
       const T = prim.getAttribute('TANGENT')
       const N = prim.getAttribute('NORMAL')
-      if (!T || !N || T.getCount() !== N.getCount()) continue
+      if (!T || !N) continue
+      // float32 is the contract (weld/simplify upstream already require it);
+      // a quantized tangent would sail past every decode-side gate silently
+      if (T.getComponentType() !== 5126 || N.getComponentType() !== 5126 || T.getNormalized() || N.getNormalized())
+        fail(`${id}: mesh ${mesh.getName()} has a non-float32 NORMAL/TANGENT — the pipeline contract is float32`)
+      if (T.getCount() !== N.getCount()) continue
       const tCount = T.getCount()
       for (let i = 0; i < tCount; i++) {
         const n = N.getElement(i, [0, 0, 0])
         const t0 = T.getElement(i, [0, 0, 0, 1])
+        const nLen = Math.hypot(n[0], n[1], n[2])
+        if (!(nLen > 1e-6)) fail(`${id}: mesh ${mesh.getName()} vertex ${i} has a zero/NaN NORMAL — unreparable, fix the source bake`)
         let t = [t0[0], t0[1], t0[2]]
         const dot = n[0] * t[0] + n[1] * t[1] + n[2] * t[2]
         const cx = n[1] * t[2] - n[2] * t[1]
         const cy = n[2] * t[0] - n[0] * t[2]
         const cz = n[0] * t[1] - n[1] * t[0]
-        if (Math.abs(dot) < 0.99 && Math.hypot(cx, cy, cz) > 0.1) continue
-        t = [t[0] - dot * n[0], t[1] - dot * n[1], t[2] - dot * n[2]]
+        const clean = Number.isFinite(dot) && Number.isFinite(cx) && Number.isFinite(cy) && Number.isFinite(cz)
+        if (clean && Math.abs(dot) < 0.99 && Math.hypot(cx, cy, cz) > 0.1) continue
+        // NaN skips Gram-Schmidt entirely (any NaN input re-poisons the
+        // output); a zero-length Gram-Schmidt result falls to the same
+        // deterministic perpendicular.
+        if (clean) t = [t[0] - dot * n[0], t[1] - dot * n[1], t[2] - dot * n[2]]
         let len = Math.hypot(t[0], t[1], t[2])
-        if (len < 1e-5) {
-          const ax = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]
-          t = [n[1] * ax[2] - n[2] * ax[1], n[2] * ax[0] - n[0] * ax[2], n[0] * ax[1] - n[1] * ax[0]]
+        if (!(len > 1e-5)) {
+          const [unx, uny, unz] = [n[0] / nLen, n[1] / nLen, n[2] / nLen]
+          const ax = Math.abs(unx) < 0.9 ? [1, 0, 0] : [0, 1, 0]
+          t = [uny * ax[2] - unz * ax[1], unz * ax[0] - unx * ax[2], unx * ax[1] - uny * ax[0]]
           len = Math.hypot(t[0], t[1], t[2]) || 1
         }
         T.setElement(i, [t[0] / len, t[1] / len, t[2] / len, t0[3]])
         fixed++
+      }
+    }
+  }
+  // post-repair scan: the function's promise is "the document leaves here
+  // shader-safe", not "we tried" — anything still degenerate aborts the bake
+  for (const mesh of doc.getRoot().listMeshes()) {
+    for (const prim of mesh.listPrimitives()) {
+      const T = prim.getAttribute('TANGENT')
+      const N = prim.getAttribute('NORMAL')
+      if (!T || !N || T.getCount() !== N.getCount()) continue
+      for (let i = 0; i < T.getCount(); i++) {
+        const n = N.getElement(i, [0, 0, 0])
+        const t = T.getElement(i, [0, 0, 0, 1])
+        const dot = n[0] * t[0] + n[1] * t[1] + n[2] * t[2]
+        const cx = n[1] * t[2] - n[2] * t[1]
+        const cy = n[2] * t[0] - n[0] * t[2]
+        const cz = n[0] * t[1] - n[1] * t[0]
+        if (!(Number.isFinite(dot) && Number.isFinite(cx) && Number.isFinite(cy) && Number.isFinite(cz)) ||
+            (Math.abs(dot) > 0.995 && Math.hypot(cx, cy, cz) < 0.05))
+          fail(`${id}: mesh ${mesh.getName()} vertex ${i} left the sanitizer degenerate/NaN — refusing to bake`)
       }
     }
   }
@@ -997,4 +1129,14 @@ for (const id of ids) {
 const total = ids.reduce((a, id) => a + readFileSync(join(OUT, `${id}.glb`)).byteLength, 0)
 console.log(`[cars] total ${(total / 1e6).toFixed(1)} MB across ${ids.length} cars (budget 12 MB)`)
 if (total > 12 * 1024 * 1024) fail(`total ${(total / 1e6).toFixed(1)} MB > 12 MB — tighten budgets`)
+// OUT is GLBs-only by contract (git tracks exactly these six files). A
+// format slip — e.g. io.write inferring text-gltf from an unexpected staged
+// extension — sprays sidecar .bin/webp next to the models, which the game
+// never fetches but CI shasums and reviewers read (r5 self-catch). Fail
+// loudly instead of shipping a directory that drifts from the checkout.
+{
+  const expected = new Set([...ids.map((id) => `${id}.glb`)])
+  const stray = readdirSync(OUT).filter((f) => !expected.has(f))
+  if (stray.length) fail(`public/models holds untracked strays: ${stray.join(', ')} — the bake wrote sidecars; clean them and fix the writer`)
+}
 void existsSync; void dirname

@@ -111,6 +111,7 @@
     "topY": 1.29,
     "tailTopY": 1.21
   },
+  "ySpread": 0.066,
   "spikeClamped": {
     "nose": false,
     "tail": false

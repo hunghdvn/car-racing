@@ -9,6 +9,25 @@
       0.25
     ]
   },
+  "pose": {
+    "targetLen": 4.55,
+    "spikeTol": 0.25,
+    "bodyLen": [
+      3.0,
+      6.5
+    ],
+    "scale": [
+      0.5,
+      2.5
+    ],
+    "ySpikeWarn": 0.3
+  },
+  "badge": {
+    "minAboveGc": 0.08,
+    "maxAboveGc": 0.35,
+    "tailUnder": 0.05,
+    "tailWindow": 0.35
+  },
   "materials": {
     "brakeDisc": "brake-disc",
     "caliperPaint": "caliper-paint"

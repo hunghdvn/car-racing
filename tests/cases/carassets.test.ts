@@ -2,6 +2,7 @@ import { test, assert } from '../harness'
 import { readFileSync, existsSync, statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { RIG_BANDS } from '../../src/assets/CarShared'
+import CAR_CONTRACT from '../../src/assets/car-contract.json'
 import { CAR_SPECS, rigKeyOf } from '../../src/vehicles/CarSpecs'
 import { CAR_RIGS } from '../../src/assets/CarRigs'
 
@@ -13,8 +14,8 @@ import { CAR_RIGS } from '../../src/assets/CarRigs'
  * suite, not the browser battery. */
 
 interface GlbJson {
-  nodes?: Array<{ name?: string; children?: number[]; mesh?: number; translation?: number[]; scale?: number[] }>
-  meshes?: Array<{ name?: string; primitives: Array<{ attributes: Record<string, number>; material?: number }> }>
+  nodes?: Array<{ name?: string; children?: number[]; mesh?: number; translation?: number[]; rotation?: number[]; scale?: number[] }>
+  meshes?: Array<{ name?: string; primitives: Array<{ attributes: Record<string, number>; material?: number; indices?: number }> }>
   materials?: Array<{ name?: string }>
   accessors?: Array<{ bufferView: number; byteOffset?: number; componentType: number; count: number; type: string }>
   bufferViews?: Array<{ buffer: number; byteOffset?: number; byteLength: number; byteStride?: number }>
@@ -29,24 +30,135 @@ function glbJson(path: string): GlbJson {
   return JSON.parse(buf.subarray(20, 20 + len).toString('utf8'))
 }
 
-/** Decode one float32 VEC3/VEC4 accessor, honouring interleave (byteStride). */
-function glbFloatVecs(path: string, accIndex: number): ArrayLike<number> | null {
-  const buf = readFileSync(path)
-  const j = glbJson(path)
-  const acc = j.accessors?.[accIndex]
-  const view = j.bufferViews?.[acc!.bufferView]
-  if (!acc || !view || acc.componentType !== 5126) return null
-  const comps = acc.type === 'VEC4' ? 4 : 3
-  const binLen = buf.readUInt32LE(20 + buf.readUInt32LE(12))
-  const binStart = 28 + buf.readUInt32LE(12)
-  void binLen
-  const base = binStart + (view.byteOffset ?? 0) + (acc.byteOffset ?? 0)
-  const stride = (view.byteStride ?? comps * 4) / 4
-  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
-  const out = new Float32Array(acc.count * comps)
-  for (let i = 0; i < acc.count; i++)
-    for (let k = 0; k < comps; k++) out[i * comps + k] = dv.getFloat32(base + (i * stride + k) * 4, true)
-  return out
+/**
+ * A decoded GLB container: parse the JSON chunk ONCE and hand out typed
+ * views over the BIN chunk (PR #21 r5 t3: POSITION was never decoded
+ * anywhere, so every measurement in the reports was self-declared —
+ * this is the tie-in that re-measures them from the bytes we actually
+ * ship).
+ */
+class Glb {
+  readonly path: string
+  readonly j: GlbJson
+  private readonly dv: DataView
+  private readonly binStart: number
+  constructor(path: string) {
+    const buf = readFileSync(path)
+    assert(buf.readUInt32LE(0) === 0x46546c67, `${path}: glTF magic`)
+    const len = buf.readUInt32LE(12)
+    this.j = JSON.parse(buf.subarray(20, 20 + len).toString('utf8'))
+    this.dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
+    this.binStart = 28 + len
+    this.path = path
+  }
+  private base(view: { byteOffset?: number }, acc: { byteOffset?: number }): number {
+    return this.binStart + (view.byteOffset ?? 0) + (acc.byteOffset ?? 0)
+  }
+  /** Decode one float32 VEC3/VEC4 accessor, honouring interleave (byteStride). */
+  floatVecs(accIndex: number): Float32Array | null {
+    const acc = this.j.accessors?.[accIndex]
+    const view = this.j.bufferViews?.[acc!.bufferView]
+    if (!acc || !view) return null
+    if (acc.componentType !== 5126) return null
+    const comps = acc.type === 'VEC4' ? 4 : acc.type === 'VEC2' ? 2 : 3
+    const stride = (view.byteStride ?? comps * 4) / 4
+    const base = this.base(view, acc)
+    const out = new Float32Array(acc.count * comps)
+    for (let i = 0; i < acc.count; i++)
+      for (let k = 0; k < comps; k++) out[i * comps + k] = this.dv.getFloat32(base + (i * stride + k) * 4, true)
+    return out
+  }
+  isFloat32(accIndex: number): boolean {
+    const acc = this.j.accessors?.[accIndex]
+    return !!acc && acc.componentType === 5126
+  }
+  /** Decode an index accessor (SCALAR, any unsigned component type). */
+  uints(accIndex: number): ArrayLike<number> | null {
+    const acc = this.j.accessors?.[accIndex]
+    const view = this.j.bufferViews?.[acc!.bufferView]
+    if (!acc || !view || acc.type !== 'SCALAR') return null
+    const base = this.base(view, acc)
+    const stride = (view.byteStride ?? (acc.componentType === 5125 ? 4 : acc.componentType === 5123 ? 2 : 1))
+    const read = acc.componentType === 5125 ? (o: number) => this.dv.getUint32(o, true)
+      : acc.componentType === 5123 ? (o: number) => this.dv.getUint16(o, true)
+      : (o: number) => this.dv.getUint8(o)
+    const out = new Uint32Array(acc.count)
+    for (let i = 0; i < acc.count; i++) out[i] = read(base + i * stride)
+    return out
+  }
+}
+
+type GlbNode = NonNullable<GlbJson['nodes']>[number]
+
+/** the vr-rig subtree's WORLD matrix chain, composed from the container
+ * (PR #21 r5 n14/t3). NOT just the grouper TRS: gltf-transform's pipeline
+ * keeps authored intermediate node TRS — some Sketchfab bakes carry real
+ * translations on interior nodes (930), so decoding raw POSITION and
+ * applying only the grouper measures a DIFFERENT space than what the GPU
+ * and the pipeline's toWorld see. The tie-in probe caught this: r34's roof
+ * read p99 0.874 against the report's true 1.29 under grouper-only bake.
+ * world(node) = local(root)·…·local(node), vertex baked through it. */
+function grouperWorld(j: GlbJson): Map<GlbNode, Float64Array> {
+  const byName = new Map((j.nodes ?? []).map((n, i) => [n.name ?? `#${i}`, i]))
+  const gi = byName.get('vr-rig')
+  assert(gi != null, 'vr-rig node missing')
+  const local = (i: number): Float64Array => {
+    const n = j.nodes![i]
+    const [tx, ty, tz] = n.translation ?? [0, 0, 0]
+    const [sx, sy, sz] = n.scale ?? [1, 1, 1]
+    const [qx, qy, qz, qw] = n.rotation ?? [0, 0, 0, 1]
+    const x2 = qx + qx, y2 = qy + qy, z2 = qz + qz
+    const xx = qx * x2, xy = qx * y2, xz = qx * z2, yy = qy * y2, yz = qy * z2, zz = qz * z2
+    const wx = qw * x2, wy = qw * y2, wz = qw * z2
+    const m = new Float64Array(16)
+    m[0] = (1 - (yy + zz)) * sx; m[1] = (xy + wz) * sx; m[2] = (xz - wy) * sx
+    m[4] = (xy - wz) * sy; m[5] = (1 - (xx + zz)) * sy; m[6] = (yz + wx) * sy
+    m[8] = (xz + wy) * sz; m[9] = (yz - wx) * sz; m[10] = (1 - (xx + yy)) * sz
+    m[12] = tx; m[13] = ty; m[14] = tz; m[15] = 1
+    return m
+  }
+  const mul = (a: Float64Array, b: Float64Array): Float64Array => {
+    const o = new Float64Array(16)
+    for (let c = 0; c < 4; c++)
+      for (let r = 0; r < 4; r++)
+        o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3]
+    return o
+  }
+  // descend from vr-rig (its own TRS is the pose; it is a scene root): the
+  // WORLD matrix of a mesh node = grouper · every descendant local TRS
+  // above the mesh. Precompute once; ties decode through it per node.
+  const world = new Map<GlbNode, Float64Array>()
+  const seed = new Float64Array(16)
+  seed[0] = seed[5] = seed[10] = seed[15] = 1 // the IDENTITY: ones on the
+  // diagonal, not just m[15] — a half-filled seed zeroes the linear block
+  // and every "world" vertex collapses to the grouper translation (r5
+  // self-catch: the tie-in measured p99 0.000 across every car)
+  const down = (i: number, acc: Float64Array): void => {
+    const m = mul(acc, local(i))
+    world.set(j.nodes![i], m)
+    for (const c of j.nodes![i].children ?? []) down(c, m)
+  }
+  down(gi!, seed)
+  return world
+}
+
+/** apply a composed world matrix to a decoded vertex */
+function mv(m: Float64Array, x: number, y: number, z: number): [number, number, number] {
+  return [
+    m[0] * x + m[4] * y + m[8] * z + m[12],
+    m[1] * x + m[5] * y + m[9] * z + m[13],
+    m[2] * x + m[6] * y + m[10] * z + m[14],
+  ]
+}
+
+/** p99-style quantile over a numeric column — same interpolation the
+ * pipeline's percentile() uses, so test and pipeline agree by construction. */
+function p99(col: number[], q: number): number {
+  const v = col.slice().sort((a, b) => a - b)
+  if (!v.length) return NaN
+  const i = (v.length - 1) * q
+  const lo = Math.floor(i), hi = Math.ceil(i)
+  return v[lo] + (v[hi] - v[lo]) * (i - lo)
 }
 
 const CORNERS = ['fl', 'fr', 'rl', 'rr'] as const
@@ -84,33 +196,48 @@ for (const spec of CAR_SPECS) {
     assert(names.includes('vr-rig'), `${path}: pipeline grouper node vr-rig missing`)
   })
 
-  test(`carassets/${id}: wheel tangents are non-degenerate`, () => {
-    // PR #21 r4: Sketchfab bakes tire sidewalls with TANGENT ∥ NORMAL. The
-    // normalMap shader's bitangent = normalize(cross(n,t)) then NaNs; the
-    // fragment dies AND SwiftShader's tiler loses every draw behind it — one
-    // such prim (carrera's rear rubber, 27 vertices) rendered 75% of the
-    // car_model_carrera pose frame pure black while the geometry itself was
-    // perfect. The pipeline repairs these (optimize-cars sanitizeTangents);
-    // this gate catches any regression in a committed GLB, node-side.
-    const j = glbJson(path)
-    for (const n of j.nodes ?? []) {
-      if (n.mesh == null || !/^wheel-.*-lr$/.test(n.name ?? '')) continue
-      for (const p of j.meshes![n.mesh].primitives) {
+  test(`carassets/${id}: all tangents are non-degenerate`, () => {
+    // PR #21 r4/r5: Sketchfab bakes tire sidewalls with TANGENT ∥ NORMAL and
+    // occasionally ships NaN tangent components. The normalMap shader's
+    // bitangent = normalize(cross(n,t)) then NaNs; the fragment dies AND
+    // SwiftShader's tiler loses every draw behind it — one such prim
+    // (carrera's rear rubber, 27 vertices) rendered 75% of the
+    // car_model_carrera pose frame pure black while the mesh data looked
+    // spotless. The pipeline repairs these (sanitizeTangents); this gate
+    // mirrors the sanitizer's SCOPE — every prim in the container, not just
+    // the wheels (930 ships three TANGENT prims outside them, r5 t1); NaN is
+    // a failure, not a silent continue; float32 is asserted, not assumed.
+    const g = new Glb(path)
+    let checked = 0
+    for (const n of g.j.nodes ?? []) {
+      if (n.mesh == null) continue
+      for (const p of g.j.meshes![n.mesh].primitives) {
         if (p.attributes.TANGENT == null || p.attributes.NORMAL == null) continue
-        const nn = glbFloatVecs(path, p.attributes.NORMAL)
-        const tt = glbFloatVecs(path, p.attributes.TANGENT)
-        if (!nn || !tt) continue // non-float encodings are not what we bake
+        assert(g.isFloat32(p.attributes.TANGENT) && g.isFloat32(p.attributes.NORMAL),
+          `${path}: ${n.name} NORMAL/TANGENT is not float32 — the pipeline contract bakes float32`)
+        const nn = g.floatVecs(p.attributes.NORMAL)!
+        const tt = g.floatVecs(p.attributes.TANGENT)!
         assert(nn.length / 3 === tt.length / 4, `${path}: ${n.name} NORMAL/TANGENT vertex mismatch`)
         for (let i = 0; i < nn.length / 3; i++) {
           const [nx, ny, nz] = [nn[i * 3], nn[i * 3 + 1], nn[i * 3 + 2]]
           const [tx, ty, tz] = [tt[i * 4], tt[i * 4 + 1], tt[i * 4 + 2]]
-          const dot = Math.abs(nx * tx + ny * ty + nz * tz)
+          const dot = nx * tx + ny * ty + nz * tz
           const cx = ny * tz - nz * ty, cy = nz * tx - nx * tz, cz = nx * ty - ny * tx
-          assert(dot < 0.99 || Math.hypot(cx, cy, cz) > 0.1,
-            `${path}: ${n.name} vertex ${i} has degenerate TANGENT (|dot(n,t)|=${dot.toFixed(4)})`)
+          assert(Number.isFinite(dot) && Number.isFinite(cx) && Number.isFinite(cy) && Number.isFinite(cz),
+            `${path}: ${n.name} vertex ${i} carries NaN in NORMAL/TANGENT — shader bitangent would NaN`)
+          assert(Math.abs(dot) < 0.99 || Math.hypot(cx, cy, cz) > 0.1,
+            `${path}: ${n.name} vertex ${i} has degenerate TANGENT (|dot(n,t)|=${Math.abs(dot).toFixed(4)})`)
+          checked++
         }
       }
     }
+    // NO `checked > 0` floor: three shipped cars (s15/centenario/terzo) have
+    // zero TANGENT prims — flat-shaded bakes without normal maps — and are
+    // legal. The per-prim gate above is what matters: IF a prim carries the
+    // pair, both halves decode, match vertex counts and stay shader-safe.
+    assert(checked > 0 || !(g.j.nodes ?? []).some((n) => n.mesh != null && g.j.meshes![n.mesh].primitives.some((p) => p.attributes.TANGENT != null)),
+      `${path}: no TANGENT vertex decoded yet some prim declares TANGENT — the accessor is broken`)
+    void checked
   })
 
   test(`carassets/${id}: paint + glass material naming`, () => {
@@ -173,29 +300,42 @@ test('carassets: total GLB payload within the 12 MB network budget', () => {
 test('carassets/reports: the committed reports tie the GLBs to the generated table', () => {
   // rigs/reports/ is the regeneration SOURCE for CarRigs.ts (npm run
   // emit-rigs) and the CI evidence that public/models holds the VERY GLB
-  // that was measured: a hand-edited table or a re-baked GLB reddens this
-  // test even when every other gate only reads the emitted table
-  // (PR #21 r3 — reports used to live in disposable build/, unregeneratable).
+  // that was measured. r5 upgrade (t3): re-hashing and formula-replay
+  // alone still trusted the report about its own measurements — POSITION
+  // was decoded nowhere. This now decodes the shipped container and
+  // RE-MEASURES the report's claims from the bytes: wheel hubs and
+  // vertical radii, the p99 roof and tail roof (through the vr-rig TRS as
+  // written in the file), the z-extremes against the spike window, the
+  // triangle count from index accessors, and the scale band. A coordinated
+  // report edit + emit-rigs rerun no longer survives.
+  const P = CAR_CONTRACT.nodePrefixes
+  const POSE = CAR_CONTRACT.pose
+  const B = CAR_CONTRACT.badge
   for (const spec of CAR_SPECS) {
     const key = rigKeyOf(spec) // ONE formula for GLB file, report file and table row (PR #21 r4: the loop keyed the report by spec.id but the table by rigId ?? id)
     const p = `rigs/reports/${key}.report.json`
     assert(existsSync(p), `${p} must be committed`)
     const rep = JSON.parse(readFileSync(p, 'utf8')) as {
-      id: string; tris: number; glbSha256: string; rig: Record<string, unknown>
+      id: string; tris: number; scale: number; ySpread: number; glbSha256: string; rig: Record<string, unknown>
       worldBox: { nearZ: number; farZ: number; topY: number; tailTopY: number }
       spikeClamped: { nose: boolean; tail: boolean }
     }
     assert(rep.id === key, `${p}: report id ${rep.id} is not the rig key ${key}`)
     assert(rep.tris <= 60000, `${key}: ${rep.tris} tris over the 60k budget (CI never reproduced the pipeline's own gate)`)
+    assert(rep.scale >= POSE.scale[0] && rep.scale <= POSE.scale[1],
+      `${key}: report scale ${rep.scale} outside [${POSE.scale}] — the pipeline band is not bake-time-only anymore`)
     const wb = rep.worldBox
     // spike-guard is honest evidence, not a wish: a clamped face is legal
     // (the guard exists for spires) but it MUST equal the percentile surface
-    // exactly, and a reader must be able to tell clamped from measured
-    // (PR #21 r4: warn output escaped as literal ${side} and nothing stuck)
-    const HALF = 2.275 // TARGET_LEN/2 — the percentile surface by identity
-    assert(rep.spikeClamped.nose ? Math.abs(wb.nearZ + HALF) <= 1e-3 : wb.nearZ > -(HALF + 0.25),
+    // exactly, and a reader must be able to tell clamped from measured.
+    // r5 t11: bounds mirror the pipeline's `<=` (inclusive) with the
+    // toFixed(3) slack, and HALF/tol read the CONTRACT — retuning TARGET_LEN
+    // or SPIKE_TOL used to turn this wall into a red-no-rerun trap.
+    const HALF = POSE.targetLen / 2 // the percentile surface by identity
+    const EPS = 5e-4 // toFixed(3) rounding slack
+    assert(rep.spikeClamped.nose ? Math.abs(wb.nearZ + HALF) <= 1e-3 : wb.nearZ >= -(HALF + POSE.spikeTol) - EPS,
       `${key}: nose ${wb.nearZ} disagrees with its spikeClamped flag ${rep.spikeClamped.nose}`)
-    assert(rep.spikeClamped.tail ? Math.abs(wb.farZ - HALF) <= 1e-3 : wb.farZ < HALF + 0.25,
+    assert(rep.spikeClamped.tail ? Math.abs(wb.farZ - HALF) <= 1e-3 : wb.farZ <= HALF + POSE.spikeTol + EPS,
       `${key}: tail ${wb.farZ} disagrees with its spikeClamped flag ${rep.spikeClamped.tail}`)
     const hash = createHash('sha256').update(readFileSync(`public/models/${key}.glb`)).digest('hex')
     assert(hash === rep.glbSha256, `${key}: public/models/${key}.glb is NOT the GLB the committed report measured`)
@@ -211,15 +351,167 @@ test('carassets/reports: the committed reports tie the GLBs to the generated tab
       `${key}: lamp planes must bracket the reported body ends ± 12 mm`)
     assert(la[1] <= wb.topY + 1e-3, `${key}: the badge cannot float above the reported roof`)
     // badge height is MEASURED, not a constant (PR #21 r4 n02): y =
-    // max(gc+0.08, min(gc+0.35, tailTopY−0.05)) with tailTopY the p99 roof
-    // of the 35 cm tail cluster, now durable evidence in the report. For a
-    // tall-deck car this lands on gc+0.35 legitimately; a low-deck car with
-    // a rear wing must sit under the deck — pinning the formula here means
-    // reverting y to a bare gc+0.35 constant (or to full-body topY, which
-    // let the 930 spire ride the badge) fails the node suite.
+    // max(gc+minAboveGc, min(gc+maxAboveGc, tailTopY−tailUnder)) — constants
+    // from the contract (r5: hand-typed here they could drift from the
+    // pipeline's), tailTopY tied to geometry below, not just replayed.
     const gc = rep.rig.groundClearance as unknown as number
-    const wantY = Math.max(gc + 0.08, Math.min(gc + 0.35, wb.tailTopY - 0.05))
+    const wantY = Math.max(gc + B.minAboveGc, Math.min(gc + B.maxAboveGc, wb.tailTopY - B.tailUnder))
     assert(Math.abs(la[1] - wantY) <= 2e-3,
       `${key}: logoAnchor y ${la[1]} is not the reported tail-roof formula (gc=${gc}, tailTopY=${wb.tailTopY})`)
+
+    // ── TIE-IN: re-measure the report's self-declared claims from the
+    // shipped GLB bytes (r5 t3/t4). Everything above compares artifacts to
+    // each other; this compares them to the geometry. ─────────────────────
+    const g = new Glb(`public/models/${key}.glb`)
+    const world = grouperWorld(g.j)
+    const bake = (n: GlbNode, x: number, y: number, z: number): [number, number, number] =>
+      mv(world.get(n)!, x, y, z)
+    const isSynth = (name: string) => name.startsWith(`${P.wheel}-`) || name.startsWith(`${P.brake}-`) || name.startsWith(`${P.caliper}-`)
+    // tris is WHOLE-SCENE (the pipeline's trisOf counts every primitive,
+    // baked rubber and synthesized brake hardware included) — measured
+    // separately from the body-only cloud below (r5 self-catch: filtering
+    // synth nodes out of both made this assert "fail" on correct data)
+    let triCount = 0
+    {
+      // EXACT mirror of the pipeline's trisOf: scene-reachable meshes, each
+      // definition counted ONCE (shared wheel rubbers render from one def);
+      // indexed prims → indices/3, NON-indexed → verts/3, mirroring
+      // primTris(). 930 made both mistakes observable: 1945 orphan tris on
+      // the pipeline side, 1945 shared-def tris on this side (r5)
+      const seen = new Set()
+      const parentOf = new Map()
+      for (let i = 0; i < (g.j.nodes ?? []).length; i++)
+        for (const c of g.j.nodes![i].children ?? []) parentOf.set(c, i)
+      const roots = (g.j.nodes ?? []).map((_, i) => i).filter((i) => !parentOf.has(i))
+      const walk = (i: number): void => {
+        const n = g.j.nodes![i]
+        if (n.mesh != null && !seen.has(n.mesh)) {
+          seen.add(n.mesh)
+          for (const pr of g.j.meshes![n.mesh].primitives)
+            triCount += pr.indices != null ? (g.uints(pr.indices)?.length ?? 0) / 3
+              : (g.j.accessors?.[pr.attributes.POSITION]?.count ?? 0) / 3
+        }
+        for (const c of n.children ?? []) walk(c)
+      }
+      for (const r of roots) walk(r)
+    }
+    // One decode pass per mesh node → world bbox, mirroring the pipeline's
+    // OWN body-node filters (optimize-cars step 6): a node counts toward the
+    // measured cloud only if it clears the floor, its centre sits inside the
+    // wheel footprint, and its extent stays under 1.9× the wheelbase. Without
+    // them a tie-in measures display spires the producer legitimately ignored
+    // — 930 parks a 118 m light-display prim that no cloud may ever see, and
+    // the probe proved the unfiltered p99 disagrees with the (correct)
+    // report. wheelbase/track/radii come from the rig table, the SAME
+    // quantities the pipeline derived from its wheel fits (tie-in validates
+    // wheel geometry below, so this is not circular for the roof checks).
+    const wheelPos = rig.wheelPos as number[][]
+    const wheelRadius = rig.wheelRadius as number[]
+    const wheelbase = Math.abs(wheelPos[0][2] - wheelPos[2][2])
+    const track = Math.abs(wheelPos[0][0] - wheelPos[1][0])
+    const wR = Math.max(...wheelRadius)
+    const wheelBottom = Math.min(...wheelPos.map((p, i) => p[1] - wheelRadius[i]))
+    const maxSpan = 1.9 * Math.max(wheelbase, wR * 4)
+    interface BodyNode { bb: { min: number[]; max: number[] }; verts: Array<[number, number, number]> }
+    const bodyNodes: BodyNode[] = []
+    for (const n of g.j.nodes ?? []) {
+      if (n.mesh == null || isSynth(n.name ?? '')) continue
+      const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity]
+      const verts: Array<[number, number, number]> = []
+      for (const pr of g.j.meshes![n.mesh].primitives) {
+        const pos = pr.attributes.POSITION != null ? g.floatVecs(pr.attributes.POSITION) : null
+        if (!pos) continue
+        assert(g.isFloat32(pr.attributes.POSITION), `${key}: ${n.name} POSITION not float32`)
+        for (let i = 0; i < pos.length; i += 3) {
+          if (!Number.isFinite(pos[i]) || !Number.isFinite(pos[i + 1]) || !Number.isFinite(pos[i + 2]))
+            assert(false, `${key}: ${n.name} has a NaN POSITION vertex`)
+          const w = bake(n, pos[i], pos[i + 1], pos[i + 2])
+          verts.push(w)
+          for (let k = 0; k < 3; k++) { if (w[k] < min[k]) min[k] = w[k]; if (w[k] > max[k]) max[k] = w[k] }
+        }
+      }
+      if (!verts.length) continue
+      if (max[1] < wheelBottom - 0.02) continue // sub-floor stray: producer drops it too
+      const cx = (min[0] + max[0]) / 2, cz = (min[2] + max[2]) / 2
+      if (Math.abs(cx) > 1.2 * Math.max(track, 1) || Math.abs(cz) > wheelbase / 2 + 2 * wR) continue
+      if (max[0] - min[0] > maxSpan || max[2] - min[2] > maxSpan) continue
+      bodyNodes.push({ bb: { min, max }, verts })
+    }
+    assert(bodyNodes.length >= 3, `${key}: body cloud filtered to ${bodyNodes.length} nodes — the filters ate the car`)
+    const bodyY: number[] = []
+
+    let bodyMaxZ = -Infinity, bodyMinZ = Infinity, bodyMaxY = -Infinity
+    const tailY: number[] = []
+    for (const bn of bodyNodes)
+      for (const [, wy, wz] of bn.verts) {
+        bodyY.push(wy)
+        if (wz > bodyMaxZ) bodyMaxZ = wz
+        if (wz < bodyMinZ) bodyMinZ = wz
+        if (wy > bodyMaxY) bodyMaxY = wy
+        if (wz >= wb.farZ - B.tailWindow) tailY.push(wy)
+      }
+    assert(triCount > 0 && triCount === rep.tris,
+      `${key}: report claims ${rep.tris} triangles, the index accessors sum to ${triCount}`)
+    // p99-based claims measured on every kept vertex (the pipeline strides
+    // its cloud ≤512/prim, so SAMPLE mass can drift from AREA mass — r5
+    // t12 — 0.1 m absorbs that while hand-edits of 0.25 m+ do not)
+    assert(Math.abs(p99(bodyY, 0.99) - wb.topY) <= 0.1,
+      `${key}: worldBox.topY ${wb.topY} is not the container's p99 body height ${p99(bodyY, 0.99).toFixed(3)}`)
+    assert(Number.isFinite(rep.ySpread) && rep.ySpread >= -1e-3 && rep.ySpread <= bodyMaxY - wb.topY + 0.11,
+      `${key}: ySpread ${rep.ySpread} is not bounded by the container's raw top (${bodyMaxY.toFixed(3)}) above topY`)
+    assert(tailY.length > 0, `${key}: tail cluster empty in the container — report tailTopY ${wb.tailTopY} measures nothing`)
+    assert(Math.abs(p99(tailY, 0.99) - wb.tailTopY) <= 0.1,
+      `${key}: worldBox.tailTopY ${wb.tailTopY} is not the container's p99 tail-cluster height ${p99(tailY, 0.99).toFixed(3)}`)
+    // end faces: replay endFace() from the container. The pipeline reports
+    // the RAW bbox extremum when it sits within SPIKE_TOL of the percentile
+    // surface, else the percentile surface itself (±TARGET_LEN/2) with
+    // spikeClamped set. Compared against the container's RAW extremes —
+    // p01/p99 cannot anchor this: the producer strides ≤512 samples/prim,
+    // and sample mass ≠ area mass moved centenario's full-set p01 0.15 m
+    // from its strided one (r5 t12 again). Invariants: the face tracks the
+    // raw extreme within striding slack; a clamped face sits EXACTLY on the
+    // band edge while the raw extreme proves the spike was real.
+    const STRIDE_SLACK = 0.15 // strided-cloud vs full-set drift allowance
+    if (rep.spikeClamped.nose) {
+      assert(Math.abs(wb.nearZ + HALF) <= 1e-3, `${key}: clamped nose must sit ON the percentile surface (−TARGET_LEN/2)`)
+      assert(bodyMinZ < -(HALF + POSE.spikeTol) + STRIDE_SLACK,
+        `${key}: nose flagged clamped but the container's min z ${bodyMinZ.toFixed(3)} shows no spike beyond −(HALF+spikeTol) — the flag lies`)
+    } else {
+      assert(Math.abs(bodyMinZ - wb.nearZ) <= STRIDE_SLACK, `${key}: unclamped nose ${wb.nearZ} is not the container's min z ${bodyMinZ.toFixed(3)}`)
+    }
+    if (rep.spikeClamped.tail) {
+      assert(Math.abs(wb.farZ - HALF) <= 1e-3, `${key}: clamped tail must sit ON the percentile surface (+TARGET_LEN/2)`)
+      assert(bodyMaxZ > HALF + POSE.spikeTol - STRIDE_SLACK,
+        `${key}: tail flagged clamped but the container's max z ${bodyMaxZ.toFixed(3)} shows no spike beyond +(HALF+spikeTol) — the flag lies`)
+    } else {
+      assert(Math.abs(bodyMaxZ - wb.farZ) <= STRIDE_SLACK, `${key}: unclamped tail ${wb.farZ} is not the container's max z ${bodyMaxZ.toFixed(3)}`)
+    }
+    // wheel hubs: the table positions ARE where the baked wheel vertices
+    // sit under the full vr-rig matrix chain (±2 cm), and the vertical
+    // extent is the radius (±5 cm — bbox may hug tread details)
+    CORNERS.forEach((c, i) => {
+      const node = (g.j.nodes ?? []).find((n) => n.name === `${P.wheel}-${c}-lr`)
+      assert(node?.mesh != null, `${key}: ${P.wheel}-${c}-lr node/mesh missing`)
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity
+      let seen = 0
+      for (const pr of g.j.meshes![node!.mesh!].primitives) {
+        const pos = pr.attributes.POSITION != null ? g.floatVecs(pr.attributes.POSITION) : null
+        if (!pos) continue
+        for (let k = 0; k < pos.length; k += 3) {
+          const [wx, wy, wz] = bake(node!, pos[k], pos[k + 1], pos[k + 2])
+          if (wx < minX) minX = wx; if (wx > maxX) maxX = wx
+          if (wy < minY) minY = wy; if (wy > maxY) maxY = wy
+          if (wz < minZ) minZ = wz; if (wz > maxZ) maxZ = wz
+          seen++
+        }
+      }
+      assert(seen > 0, `${key}: wheel ${c} decoded zero vertices`)
+      const center = [(minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2]
+      for (let a = 0; a < 3; a++)
+        assert(Math.abs(center[a] - wheelPos[i][a]) <= 0.02,
+          `${key}: ${c} hub ${JSON.stringify(wheelPos[i])} vs baked wheel center ${center.map((v) => v.toFixed(3)).join(', ')} (Δ${Math.abs(center[a] - wheelPos[i][a]).toFixed(3)} on ${'xyz'[a]})`)
+      assert(Math.abs((maxY - minY) / 2 - wheelRadius[i]) <= 0.05,
+        `${key}: ${c} baked wheel vertical extent ${(maxY - minY).toFixed(3)} m disagrees with rig radius ${wheelRadius[i]}`)
+    })
   }
 })
