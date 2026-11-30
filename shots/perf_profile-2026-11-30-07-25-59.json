@@ -1,0 +1,1293 @@
+{
+ "label": "profile-2026-11-30-07-25-59",
+ "mode": "profile",
+ "when": "2026-11-30T07:26:18.060Z",
+ "command": "node scripts/perf.mjs",
+ "gitHead": "b5c114b6a251165e7d0a66d4f5c645ba4220f835",
+ "gitDirty": false,
+ "stack": "headless: ANGLE_SWIFTSHADER — ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver-5.0.0)",
+ "gpuDevice": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver-5.0.0)",
+ "displayType": "ANGLE_SWIFTSHADER",
+ "env": {
+  "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36",
+  "dpr": 1,
+  "viewport": "1280x720 dsf1",
+  "chromeArgs": [
+   "--use-angle=1",
+   "--enable-unsafe-experimental-webgpu-discard",
+   "--enable-precise-memory-info"
+  ],
+  "headless": true
+ },
+ "probe": {
+  "buildMs": 3586,
+  "fps": 33,
+  "frames": 8,
+  "title": "Velocity Rush — 33 fps — high",
+  "err": null,
+  "loadingHidden": true,
+  "cam": "-17.6,2.7,4.8 fov58",
+  "children": 35,
+  "calls": 846,
+  "tris": 409330,
+  "geometries": 559,
+  "glErr": 0,
+  "ctxLost": false
+ },
+ "diag": {
+  "tier": "high",
+  "pixelRatio": 1,
+  "drawing": "1280x720",
+  "shadowMap": 2048,
+  "bloom": 0.32,
+  "geometries": 559,
+  "textures": 96,
+  "calls": 846,
+  "tris": 409330,
+  "heapMb": 246.3,
+  "fps": 31,
+  "gpu": {
+   "renderer": null,
+   "vendor": "WebKit"
+  }
+ },
+ "census": {
+  "byRoot": {
+   "sky": {
+    "meshes": 1,
+    "tris": 1840
+   },
+   "track-slice": {
+    "meshes": 6920,
+    "tris": 1528867
+   },
+   "player-car": {
+    "meshes": 30,
+    "tris": 40988
+   },
+   "ai-car-0": {
+    "meshes": 69,
+    "tris": 45029
+   },
+   "ai-car-1": {
+    "meshes": 83,
+    "tris": 36233
+   },
+   "ai-car-2": {
+    "meshes": 64,
+    "tris": 48336
+   },
+   "ai-car-3": {
+    "meshes": 30,
+    "tris": 40988
+   },
+   "ai-car-4": {
+    "meshes": 69,
+    "tris": 45029
+   },
+   "Mesh": {
+    "meshes": 8,
+    "tris": 86
+   },
+   "board-buildings": {
+    "meshes": 865,
+    "tris": 27502
+   },
+   "board-props": {
+    "meshes": 401,
+    "tris": 11343
+   },
+   "board-vegetation": {
+    "meshes": 19,
+    "tris": 5352
+   },
+   "CityBlock_Street": {
+    "meshes": 371,
+    "tris": 21691
+   },
+   "CityBlock_Corner": {
+    "meshes": 230,
+    "tris": 6186
+   },
+   "IndustrialCluster_Yard": {
+    "meshes": 214,
+    "tris": 6628
+   },
+   "IndustrialCluster_Plant": {
+    "meshes": 213,
+    "tris": 6624
+   },
+   "TunnelApproach_Portal": {
+    "meshes": 25,
+    "tris": 296
+   },
+   "BridgeSegment_Deck": {
+    "meshes": 36,
+    "tris": 432
+   },
+   "CoastalCliff_Dune": {
+    "meshes": 15,
+    "tris": 7666
+   },
+   "Skyline_Backdrop": {
+    "meshes": 1,
+    "tris": 1656
+   }
+  },
+  "totalMeshes": 9664,
+  "totalTris": 1882772
+ },
+ "runs": [
+  {
+   "stats": {
+    "full-lap": {
+     "n": 813,
+     "mean": 344.32829028290286,
+     "median": 316.70000000001164,
+     "p95": 433.20000000001164,
+     "p99": 783.3000000000029,
+     "max": 1899.9000000000233,
+     "meanFps": 3.02357933163974,
+     "p95Fps": 2.3084025854108337,
+     "meanCalls": 1559,
+     "p95Calls": 1925,
+     "meanTris": 882785,
+     "p95Tris": 1221811
+    },
+    "all-frames": {
+     "n": 874,
+     "mean": 344.1129290617849,
+     "median": 316.79999999998836,
+     "p95": 433.20000000001164,
+     "p99": 783.3000000000029,
+     "max": 1899.9000000000233,
+     "meanFps": 3.0187901986204633,
+     "p95Fps": 2.3084025854108337,
+     "meanCalls": 1572,
+     "p95Calls": 1924,
+     "meanTris": 879209,
+     "p95Tris": 1221117
+    },
+    "coast": {
+     "n": 125,
+     "mean": 365.3184,
+     "median": 350,
+     "p95": 516.6999999999971,
+     "p99": 783.3000000000029,
+     "max": 833.3000000000029,
+     "meanFps": 2.859497879478788,
+     "p95Fps": 1.9353590090961983,
+     "meanCalls": 1510,
+     "p95Calls": 1632,
+     "meanTris": 850266,
+     "p95Tris": 941681
+    },
+    "tunnel": {
+     "n": 90,
+     "mean": 359.4300000000001,
+     "median": 316.80000000001746,
+     "p95": 383.29999999998836,
+     "p99": 1899.9000000000233,
+     "max": 1899.9000000000233,
+     "meanFps": 3.0175840786610055,
+     "p95Fps": 2.6089225150013835,
+     "meanCalls": 1149,
+     "p95Calls": 1245,
+     "meanTris": 738281,
+     "p95Tris": 768512
+    },
+    "city": {
+     "n": 129,
+     "mean": 385.513953488372,
+     "median": 383.29999999998836,
+     "p95": 433.29999999998836,
+     "p99": 566.6000000000349,
+     "max": 800,
+     "meanFps": 2.6233597627844847,
+     "p95Fps": 2.3078698361413035,
+     "meanCalls": 1852,
+     "p95Calls": 1962,
+     "meanTris": 1228333,
+     "p95Tris": 1421820
+    }
+   },
+   "heap": {
+    "mbPerSec": -0.2352411052174892,
+    "usedStartMb": 246,
+    "usedEndMb": 217.9,
+    "n": 875
+   },
+   "tierEvents": [
+    {
+     "at": 37490,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 59574,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 78433,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 95787,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 115580,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 135023,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 151628,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 167907,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 183588,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 200146,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 216291,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 232353,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 251721,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 269971,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 289496,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 309836,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    }
+   ],
+   "tierSeen": [
+    "high"
+   ],
+   "phaseSeen": [
+    "countdown",
+    "racing"
+   ],
+   "diagEnd": {
+    "tier": "high",
+    "pixelRatio": 1,
+    "drawing": "1280x720",
+    "shadowMap": 2048,
+    "bloom": 0.32,
+    "geometries": 5110,
+    "textures": 364,
+    "calls": 1868,
+    "tris": 1389441,
+    "heapMb": 219.1,
+    "fps": 20,
+    "gpu": {
+     "renderer": null,
+     "vendor": "WebKit"
+    }
+   },
+   "carEnd": {
+    "x": 131.92,
+    "y": 20.38,
+    "z": 898.56,
+    "speed": 50.96,
+    "drift": 0,
+    "grounded": true,
+    "nitro": 100,
+    "respawning": false,
+    "simTime": 44.6,
+    "racePhase": "racing",
+    "countdown": 0,
+    "raceTime": 40.69,
+    "position": 5
+   },
+   "phaseEnd": "racing",
+   "driveWallMs": 301583,
+   "censusMid": null
+  }
+ ],
+ "stretches": {
+  "coast": {
+   "stats": {
+    "full-lap": {
+     "n": 175,
+     "mean": 311.41599999999994,
+     "median": 300,
+     "p95": 416.70000000001164,
+     "p99": 433.4000000000233,
+     "max": 466.5999999999767,
+     "meanFps": 3.309872590203871,
+     "p95Fps": 2.3998080153587042,
+     "meanCalls": 1333,
+     "p95Calls": 1540,
+     "meanTris": 731535,
+     "p95Tris": 874386
+    },
+    "all-frames": {
+     "n": 175,
+     "mean": 311.41599999999994,
+     "median": 300,
+     "p95": 416.70000000001164,
+     "p99": 433.4000000000233,
+     "max": 466.5999999999767,
+     "meanFps": 3.309872590203871,
+     "p95Fps": 2.3998080153587042,
+     "meanCalls": 1333,
+     "p95Calls": 1540,
+     "meanTris": 731535,
+     "p95Tris": 874386
+    },
+    "coast": {
+     "n": 125,
+     "mean": 330.92,
+     "median": 316.69999999995343,
+     "p95": 416.70000000001164,
+     "p99": 433.4000000000233,
+     "max": 466.5999999999767,
+     "meanFps": 3.0944952596551283,
+     "p95Fps": 2.3998080153587042,
+     "meanCalls": 1376,
+     "p95Calls": 1541,
+     "meanTris": 763431,
+     "p95Tris": 877445
+    },
+    "tunnel": {
+     "n": 0,
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "p99": 0,
+     "max": 0,
+     "meanFps": 0,
+     "p95Fps": 0,
+     "meanCalls": 0,
+     "p95Calls": 0,
+     "meanTris": 0,
+     "p95Tris": 0
+    },
+    "city": {
+     "n": 0,
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "p99": 0,
+     "max": 0,
+     "meanFps": 0,
+     "p95Fps": 0,
+     "meanCalls": 0,
+     "p95Calls": 0,
+     "meanTris": 0,
+     "p95Tris": 0
+    }
+   },
+   "heap": {
+    "mbPerSec": 0.01629233157178488,
+    "usedStartMb": 209.7,
+    "usedEndMb": 220.8,
+    "n": 176
+   },
+   "tierEvents": [
+    {
+     "at": 329941,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 347456,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 362714,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 380313,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 398947,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    }
+   ],
+   "tierSeen": [
+    "high"
+   ],
+   "phaseSeen": [
+    "racing"
+   ],
+   "diagEnd": {
+    "tier": "high",
+    "pixelRatio": 1,
+    "drawing": "1280x720",
+    "shadowMap": 2048,
+    "bloom": 0.32,
+    "geometries": 5171,
+    "textures": 364,
+    "calls": 1176,
+    "tris": 573361,
+    "heapMb": 221.5,
+    "fps": 20,
+    "gpu": {
+     "renderer": null,
+     "vendor": "WebKit"
+    }
+   },
+   "carEnd": {
+    "x": 190.88,
+    "y": 3.22,
+    "z": 42.54,
+    "speed": 40.61,
+    "drift": 0,
+    "grounded": true,
+    "nitro": 56,
+    "respawning": false,
+    "simTime": 57.2,
+    "racePhase": "racing",
+    "countdown": 0,
+    "raceTime": 9.14,
+    "position": 3
+   },
+   "phaseEnd": "racing",
+   "driveWallMs": 55014,
+   "censusMid": {
+    "sky": {
+     "meshes": 1,
+     "tris": 1840
+    },
+    "track-slice": {
+     "meshes": 6918,
+     "tris": 1535735
+    },
+    "player-car": {
+     "meshes": 30,
+     "tris": 40988
+    },
+    "ai-car-0": {
+     "meshes": 69,
+     "tris": 45029
+    },
+    "ai-car-1": {
+     "meshes": 83,
+     "tris": 36233
+    },
+    "ai-car-2": {
+     "meshes": 64,
+     "tris": 48336
+    },
+    "ai-car-3": {
+     "meshes": 30,
+     "tris": 40988
+    },
+    "ai-car-4": {
+     "meshes": 69,
+     "tris": 45029
+    },
+    "Mesh": {
+     "meshes": 8,
+     "tris": 86
+    },
+    "board-buildings": {
+     "meshes": 865,
+     "tris": 27502
+    },
+    "board-props": {
+     "meshes": 401,
+     "tris": 11343
+    },
+    "board-vegetation": {
+     "meshes": 19,
+     "tris": 5352
+    },
+    "CityBlock_Street": {
+     "meshes": 371,
+     "tris": 21691
+    },
+    "CityBlock_Corner": {
+     "meshes": 230,
+     "tris": 6186
+    },
+    "IndustrialCluster_Yard": {
+     "meshes": 214,
+     "tris": 6628
+    },
+    "IndustrialCluster_Plant": {
+     "meshes": 213,
+     "tris": 6624
+    },
+    "TunnelApproach_Portal": {
+     "meshes": 25,
+     "tris": 296
+    },
+    "BridgeSegment_Deck": {
+     "meshes": 36,
+     "tris": 432
+    },
+    "CoastalCliff_Dune": {
+     "meshes": 15,
+     "tris": 7666
+    },
+    "Skyline_Backdrop": {
+     "meshes": 1,
+     "tris": 1656
+    }
+   }
+  },
+  "tunnel": {
+   "stats": {
+    "full-lap": {
+     "n": 179,
+     "mean": 322.5195530726257,
+     "median": 316.70000000001164,
+     "p95": 366.70000000001164,
+     "p99": 383.3999999999651,
+     "max": 416.5999999999767,
+     "meanFps": 3.130929916114419,
+     "p95Fps": 2.727024815925738,
+     "meanCalls": 1126,
+     "p95Calls": 1340,
+     "meanTris": 708257,
+     "p95Tris": 995454
+    },
+    "all-frames": {
+     "n": 179,
+     "mean": 322.5195530726257,
+     "median": 316.70000000001164,
+     "p95": 366.70000000001164,
+     "p99": 383.3999999999651,
+     "max": 416.5999999999767,
+     "meanFps": 3.130929916114419,
+     "p95Fps": 2.727024815925738,
+     "meanCalls": 1126,
+     "p95Calls": 1340,
+     "meanTris": 708257,
+     "p95Tris": 995454
+    },
+    "coast": {
+     "n": 0,
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "p99": 0,
+     "max": 0,
+     "meanFps": 0,
+     "p95Fps": 0,
+     "meanCalls": 0,
+     "p95Calls": 0,
+     "meanTris": 0,
+     "p95Tris": 0
+    },
+    "tunnel": {
+     "n": 89,
+     "mean": 334.06853932584306,
+     "median": 333.29999999998836,
+     "p95": 366.70000000001164,
+     "p99": 383.30000000004657,
+     "max": 383.30000000004657,
+     "meanFps": 3.009300481266847,
+     "p95Fps": 2.727024815925738,
+     "meanCalls": 995,
+     "p95Calls": 1059,
+     "meanTris": 635071,
+     "p95Tris": 682414
+    },
+    "city": {
+     "n": 16,
+     "mean": 318.7375000000029,
+     "median": 316.6000000000349,
+     "p95": 350,
+     "p99": 350,
+     "max": 350,
+     "meanFps": 3.1435861610328786,
+     "p95Fps": 2.857142857142857,
+     "meanCalls": 1371,
+     "p95Calls": 1548,
+     "meanTris": 1001549,
+     "p95Tris": 1041197
+    }
+   },
+   "heap": {
+    "mbPerSec": 0.035488502621718106,
+    "usedStartMb": 190.6,
+    "usedEndMb": 214.2,
+    "n": 180
+   },
+   "tierEvents": [
+    {
+     "at": 413457,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 430694,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 446549,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 464993,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 482027,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    }
+   ],
+   "tierSeen": [
+    "high"
+   ],
+   "phaseSeen": [
+    "racing"
+   ],
+   "diagEnd": {
+    "tier": "high",
+    "pixelRatio": 1,
+    "drawing": "1280x720",
+    "shadowMap": 2048,
+    "bloom": 0.32,
+    "geometries": 5171,
+    "textures": 364,
+    "calls": 1554,
+    "tris": 1042302,
+    "heapMb": 215.3,
+    "fps": 20,
+    "gpu": {
+     "renderer": null,
+     "vendor": "WebKit"
+    }
+   },
+   "carEnd": {
+    "x": 387.44,
+    "y": 17.8,
+    "z": 831.41,
+    "speed": 41.24,
+    "drift": 0,
+    "grounded": true,
+    "nitro": 56,
+    "respawning": false,
+    "simTime": 70,
+    "racePhase": "racing",
+    "countdown": 0,
+    "raceTime": 9.34,
+    "position": 5
+   },
+   "phaseEnd": "racing",
+   "driveWallMs": 58436,
+   "censusMid": {
+    "sky": {
+     "meshes": 1,
+     "tris": 1840
+    },
+    "track-slice": {
+     "meshes": 6949,
+     "tris": 1520849
+    },
+    "player-car": {
+     "meshes": 30,
+     "tris": 40988
+    },
+    "ai-car-0": {
+     "meshes": 69,
+     "tris": 45029
+    },
+    "ai-car-1": {
+     "meshes": 83,
+     "tris": 36233
+    },
+    "ai-car-2": {
+     "meshes": 64,
+     "tris": 48336
+    },
+    "ai-car-3": {
+     "meshes": 30,
+     "tris": 40988
+    },
+    "ai-car-4": {
+     "meshes": 69,
+     "tris": 45029
+    },
+    "Mesh": {
+     "meshes": 8,
+     "tris": 86
+    },
+    "board-buildings": {
+     "meshes": 865,
+     "tris": 27502
+    },
+    "board-props": {
+     "meshes": 401,
+     "tris": 11343
+    },
+    "board-vegetation": {
+     "meshes": 19,
+     "tris": 5352
+    },
+    "CityBlock_Street": {
+     "meshes": 371,
+     "tris": 21691
+    },
+    "CityBlock_Corner": {
+     "meshes": 230,
+     "tris": 6186
+    },
+    "IndustrialCluster_Yard": {
+     "meshes": 214,
+     "tris": 6628
+    },
+    "IndustrialCluster_Plant": {
+     "meshes": 213,
+     "tris": 6624
+    },
+    "TunnelApproach_Portal": {
+     "meshes": 25,
+     "tris": 296
+    },
+    "BridgeSegment_Deck": {
+     "meshes": 36,
+     "tris": 432
+    },
+    "CoastalCliff_Dune": {
+     "meshes": 15,
+     "tris": 7666
+    },
+    "Skyline_Backdrop": {
+     "meshes": 1,
+     "tris": 1656
+    }
+   }
+  },
+  "city": {
+   "stats": {
+    "full-lap": {
+     "n": 395,
+     "mean": 319.64962025316447,
+     "median": 333.29999999993015,
+     "p95": 400,
+     "p99": 433.19999999995343,
+     "max": 533.2999999999302,
+     "meanFps": 3.2251978771954586,
+     "p95Fps": 2.5,
+     "meanCalls": 1283,
+     "p95Calls": 1809,
+     "meanTris": 1076317,
+     "p95Tris": 1300867
+    },
+    "all-frames": {
+     "n": 395,
+     "mean": 319.64962025316447,
+     "median": 333.29999999993015,
+     "p95": 400,
+     "p99": 433.19999999995343,
+     "max": 533.2999999999302,
+     "meanFps": 3.2251978771954586,
+     "p95Fps": 2.5,
+     "meanCalls": 1283,
+     "p95Calls": 1809,
+     "meanTris": 1076317,
+     "p95Tris": 1300867
+    },
+    "coast": {
+     "n": 0,
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "p99": 0,
+     "max": 0,
+     "meanFps": 0,
+     "p95Fps": 0,
+     "meanCalls": 0,
+     "p95Calls": 0,
+     "meanTris": 0,
+     "p95Tris": 0
+    },
+    "tunnel": {
+     "n": 0,
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "p99": 0,
+     "max": 0,
+     "meanFps": 0,
+     "p95Fps": 0,
+     "meanCalls": 0,
+     "p95Calls": 0,
+     "meanTris": 0,
+     "p95Tris": 0
+    },
+    "city": {
+     "n": 281,
+     "mean": 344.6483985765125,
+     "median": 350,
+     "p95": 400.10000000009313,
+     "p99": 433.30000000004657,
+     "max": 533.2999999999302,
+     "meanFps": 2.956452482862814,
+     "p95Fps": 2.4993751562103657,
+     "meanCalls": 1480,
+     "p95Calls": 1818,
+     "meanTris": 1135628,
+     "p95Tris": 1306019
+    }
+   },
+   "heap": {
+    "mbPerSec": 0.06715309574656497,
+    "usedStartMb": 195.2,
+    "usedEndMb": 200.1,
+    "n": 396
+   },
+   "tierEvents": [
+    {
+     "at": 499307,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 515989,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 532407,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 552756,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 572038,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 591058,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 608522,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 621957,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    },
+    {
+     "at": 635864,
+     "from": "high",
+     "to": "medium",
+     "manual": false,
+     "suppressed": true
+    }
+   ],
+   "tierSeen": [
+    "high"
+   ],
+   "phaseSeen": [
+    "racing"
+   ],
+   "diagEnd": {
+    "tier": "high",
+    "pixelRatio": 1,
+    "drawing": "1280x720",
+    "shadowMap": 2048,
+    "bloom": 0.32,
+    "geometries": 6238,
+    "textures": 373,
+    "calls": 869,
+    "tris": 980874,
+    "heapMb": 200.8,
+    "fps": 20,
+    "gpu": {
+     "renderer": null,
+     "vendor": "WebKit"
+    }
+   },
+   "carEnd": {
+    "x": -367.54,
+    "y": 16.68,
+    "z": 733.51,
+    "speed": 48.88,
+    "drift": 0,
+    "grounded": true,
+    "nitro": 84,
+    "respawning": false,
+    "simTime": 93.6,
+    "racePhase": "racing",
+    "countdown": 0,
+    "raceTime": 20.14,
+    "position": 4
+   },
+   "phaseEnd": "racing",
+   "driveWallMs": 126813,
+   "censusMid": {
+    "sky": {
+     "meshes": 1,
+     "tris": 1840
+    },
+    "track-slice": {
+     "meshes": 6839,
+     "tris": 1527749
+    },
+    "player-car": {
+     "meshes": 30,
+     "tris": 40988
+    },
+    "ai-car-0": {
+     "meshes": 69,
+     "tris": 45029
+    },
+    "ai-car-1": {
+     "meshes": 83,
+     "tris": 36233
+    },
+    "ai-car-2": {
+     "meshes": 64,
+     "tris": 48336
+    },
+    "ai-car-3": {
+     "meshes": 30,
+     "tris": 40988
+    },
+    "ai-car-4": {
+     "meshes": 69,
+     "tris": 45029
+    },
+    "Mesh": {
+     "meshes": 8,
+     "tris": 86
+    },
+    "board-buildings": {
+     "meshes": 865,
+     "tris": 27502
+    },
+    "board-props": {
+     "meshes": 401,
+     "tris": 11343
+    },
+    "board-vegetation": {
+     "meshes": 19,
+     "tris": 5352
+    },
+    "CityBlock_Street": {
+     "meshes": 371,
+     "tris": 21691
+    },
+    "CityBlock_Corner": {
+     "meshes": 230,
+     "tris": 6186
+    },
+    "IndustrialCluster_Yard": {
+     "meshes": 214,
+     "tris": 6628
+    },
+    "IndustrialCluster_Plant": {
+     "meshes": 213,
+     "tris": 6624
+    },
+    "TunnelApproach_Portal": {
+     "meshes": 25,
+     "tris": 296
+    },
+    "BridgeSegment_Deck": {
+     "meshes": 36,
+     "tris": 432
+    },
+    "CoastalCliff_Dune": {
+     "meshes": 15,
+     "tris": 7666
+    },
+    "Skyline_Backdrop": {
+     "meshes": 1,
+     "tris": 1656
+    }
+   }
+  }
+ },
+ "bisect": {
+  "section_city": {
+   "m0:full": {
+    "n": 108,
+    "medianMs": 4.3,
+    "p95Ms": 4.7
+   },
+   "m1:scene": {
+    "n": 108,
+    "medianMs": 4.5,
+    "p95Ms": 5.3
+   },
+   "m2:nobloom": {
+    "n": 108,
+    "medianMs": 4.3,
+    "p95Ms": 4.7
+   },
+   "m3:bloom0": {
+    "n": 108,
+    "medianMs": 4.3,
+    "p95Ms": 4.8
+   },
+   "m4:noshadow": {
+    "n": 108,
+    "medianMs": 3.9,
+    "p95Ms": 4.3
+   }
+  },
+  "section_tunnel": {
+   "m0:full": {
+    "n": 108,
+    "medianMs": 5.5,
+    "p95Ms": 6.2
+   },
+   "m1:scene": {
+    "n": 108,
+    "medianMs": 6.3,
+    "p95Ms": 6.8
+   },
+   "m2:nobloom": {
+    "n": 108,
+    "medianMs": 5.4,
+    "p95Ms": 5.9
+   },
+   "m3:bloom0": {
+    "n": 108,
+    "medianMs": 5.5,
+    "p95Ms": 6.1
+   },
+   "m4:noshadow": {
+    "n": 108,
+    "medianMs": 5.5,
+    "p95Ms": 6.5
+   }
+  },
+  "section_coastal": {
+   "m0:full": {
+    "n": 108,
+    "medianMs": 5.2,
+    "p95Ms": 5.8
+   },
+   "m1:scene": {
+    "n": 108,
+    "medianMs": 5.8,
+    "p95Ms": 6.3
+   },
+   "m2:nobloom": {
+    "n": 108,
+    "medianMs": 5.1,
+    "p95Ms": 5.6
+   },
+   "m3:bloom0": {
+    "n": 108,
+    "medianMs": 5.2,
+    "p95Ms": 5.6
+   },
+   "m4:noshadow": {
+    "n": 108,
+    "medianMs": 5.1,
+    "p95Ms": 5.7
+   }
+  },
+  "tunnel_contrast": {
+   "m0:full": {
+    "n": 108,
+    "medianMs": 4.9,
+    "p95Ms": 5.2
+   },
+   "m1:scene": {
+    "n": 108,
+    "medianMs": 5.4,
+    "p95Ms": 6.1
+   },
+   "m2:nobloom": {
+    "n": 108,
+    "medianMs": 4.9,
+    "p95Ms": 5.3
+   },
+   "m3:bloom0": {
+    "n": 108,
+    "medianMs": 4.9,
+    "p95Ms": 5.2
+   },
+   "m4:noshadow": {
+    "n": 108,
+    "medianMs": 4.9,
+    "p95Ms": 5.4
+   }
+  },
+  "section_elevated": {
+   "m0:full": {
+    "n": 108,
+    "medianMs": 5.7,
+    "p95Ms": 6.3
+   },
+   "m1:scene": {
+    "n": 108,
+    "medianMs": 6.3,
+    "p95Ms": 6.9
+   },
+   "m2:nobloom": {
+    "n": 108,
+    "medianMs": 5.6,
+    "p95Ms": 6.1
+   },
+   "m3:bloom0": {
+    "n": 108,
+    "medianMs": 5.6,
+    "p95Ms": 6
+   },
+   "m4:noshadow": {
+    "n": 108,
+    "medianMs": 5.7,
+    "p95Ms": 6.4
+   }
+  },
+  "section_final": {
+   "m0:full": {
+    "n": 108,
+    "medianMs": 5.2,
+    "p95Ms": 6
+   },
+   "m1:scene": {
+    "n": 108,
+    "medianMs": 6,
+    "p95Ms": 6.4
+   },
+   "m2:nobloom": {
+    "n": 108,
+    "medianMs": 5.2,
+    "p95Ms": 5.9
+   },
+   "m3:bloom0": {
+    "n": 108,
+    "medianMs": 5.2,
+    "p95Ms": 5.7
+   },
+   "m4:noshadow": {
+    "n": 108,
+    "medianMs": 5.4,
+    "p95Ms": 6.4
+   }
+  }
+ },
+ "fatal": {
+  "pageErrorCount": 0,
+  "pageErrors": []
+ }
+}
