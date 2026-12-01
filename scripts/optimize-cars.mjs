@@ -960,8 +960,10 @@ async function processCar(id) {
  * pairs, shipping un-repaired geometry that the carassets equality assert
  * then reddened forever — one policy, enforced here, enforced there). NaN
  * is unfixable data so it is REPLACED with a clean perpendicular; a
- * non-finite or non-±1 w becomes +1 — three.js multiplies the bitangent by
- * t.w, so a NaN/zero w is the same black-frame class as a NaN xyz (r6 t3).
+ * non-finite or non-±1 w collapses to its own sign (NaN → +1) — three.js
+ * multiplies the bitangent by t.w, so a NaN/zero w is the same black-frame
+ * class as a NaN xyz, and keeping the sign preserves the frame's handedness
+ * (r6 t3).
  * A zero normal cannot be repaired toward anything, so the car FAILS rather
  * than ship a shader bomb. Every pass ends with a full re-scan (w included):
  * one surviving degenerate/NaN vertex aborts the bake.
@@ -1026,7 +1028,7 @@ function sanitizeTangents(doc, id) {
           t = [un[1] * ax[2] - un[2] * ax[1], un[2] * ax[0] - un[0] * ax[2], un[0] * ax[1] - un[1] * ax[0]]
           len = Math.hypot(t[0], t[1], t[2]) || 1
         }
-        T.setElement(i, [t[0] / len, t[1] / len, t[2] / len, wBad ? 1 : t0[3]])
+        T.setElement(i, [t[0] / len, t[1] / len, t[2] / len, wBad ? (t0[3] < 0 ? -1 : 1) : t0[3]])
         fixed++
       }
     }
