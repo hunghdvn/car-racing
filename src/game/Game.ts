@@ -8,6 +8,7 @@ import { SkidMarks } from '../core/SkidMarks'
 import { Audio, type AudioDrive } from '../core/Audio'
 import { UIManager, type HudData, freshShortcut, shortcutEnterEdge, countdownCueFor, rpmFor } from '../ui/UIManager'
 import { buildCar, disposeCarTree, type CarModel } from '../assets/CarModel'
+import { CAR_CONTRACT } from '../assets/CarShared'
 import { ChaseCamera, type CarView } from '../camera/ChaseCamera'
 import { AI, FX, GRAPHICS, PAINTS, QUALITY, SKIDS, TRACK, VEHICLE } from '../config'
 import { clamp, clamp01 } from '../util'
@@ -343,7 +344,7 @@ export class Game {
     const field: Array<[CarModel, CarSpec]> = [[this.car, this.selectedSpec], ...this.ai.map((a, i): [CarModel, CarSpec] => [this.aiCars[i], a.spec])]
     for (const [car, spec] of field) {
       const on = brandingOn(spec)
-      car.group.traverse((o) => { if (o.name === 'logo-rear') o.visible = on })
+      car.group.traverse((o) => { if (o.name === CAR_CONTRACT.badge.nodeName) o.visible = on })
     }
   }
 

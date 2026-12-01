@@ -687,7 +687,7 @@ try {
         // the badge decal must FACE the chase camera: plane normal +z in
         // world space (the mirror/rotation that flipped it read only from
         // inside the bumper, PR #21 r3)
-        const decal = byName('logo-rear')
+        const decal = byName(d.CAR_CONTRACT.badge.nodeName)
         let decalFacedBack = true
         if (decal) {
           const q = new d.THREE.Quaternion(); decal.getWorldQuaternion(q)
@@ -719,14 +719,22 @@ try {
           frontMinusZ,
           paint: painted > 0 || rig.bakedPaint,
           // r6 t10: after always-attach (b5c114b) node existence became
-          // vacuous — the old `!!byName('logo-rear')` stayed true with
-          // visible:false, and no other rec reads boot-time visibility
-          // (every flip runs syncFieldBadges, healing any broken clone-time
-          // assignment before liveBadge ever snapshots). Assert what the
-          // rec message claims: a branded row's decal must EXIST AND be
-          // VISIBLE on the boot clone; deleting CarLibrary's visible
-          // assignment reddens this. Pin-off rows short-circuit — the
-          // hidden direction is logoFlagOff's job.
+          // vacuous — the old `!!byName(...)` stayed true with visible:false,
+          // and no other rec reads boot-time visibility (every flip runs
+          // syncFieldBadges, healing any broken clone-time assignment before
+          // liveBadge ever snapshots). Assert what the rec message claims:
+          // a branded row's decal must EXIST AND be VISIBLE on the boot
+          // clone. MUTATION TEETH, stated exactly (r7 t8 — the old comment
+          // credited the wrong tripwire): DELETING CarLibrary's
+          // `decal.visible = brandingOn(spec)` assignment does NOT redden
+          // this flag — Object3D.visible defaults true, so boot-ON still
+          // passes (correctly: ON means visible). That mutation is caught
+          // by logoFlagOff below, which builds a forced-off clone and
+          // demands badgeVis === 0. THIS flag is the one with teeth against
+          // "visible forced false / set after attach": a branded boot
+          // clone with a present-but-hidden decal reddens HERE. The two
+          // flags jointly cover both mutations. Pin-off rows short-circuit
+          // by design — that direction is logoFlagOff's job (r4 pin lesson).
           logo: !d.brandingOn(spec) || (decal?.visible === true),
           nitro: (car.nitroTips ?? []).length === 2, // per-car gate (r4: global flag ignored REAL[id].realBranding = false pins — a CC-BY-NC pin reddened CI forever)
           sharesTpl,
@@ -749,7 +757,7 @@ try {
           d.setRealBranding(false)
           const offCar = d.buildCar(0xf27a1e, spec)
           let badgeN = 0, badgeVis = 0
-          offCar.group.traverse((o) => { if (o.name === 'logo-rear') { badgeN++; if (o.visible) badgeVis++ } })
+          offCar.group.traverse((o) => { if (o.name === d.CAR_CONTRACT.badge.nodeName) { badgeN++; if (o.visible) badgeVis++ } })
           d.disposeCarTree(offCar.group)
           out[spec.id].logoFlagOff = badgeN === 1 && badgeVis === 0
         } finally { d.setRealBranding(brandWas) }
@@ -1129,7 +1137,7 @@ try {
     const badgeState = (car) => {
       let ex = 0, vis = 0, blank = 0
       car.group.traverse((o) => {
-        if (o.name !== 'logo-rear') return
+        if (o.name !== d.CAR_CONTRACT.badge.nodeName) return
         ex++
         if (!o.visible) return
         vis++
@@ -1169,6 +1177,48 @@ try {
     rec('branding-live-field-badges', ok,
       `decals exist always (ex=1 — ONE mechanism since r5), visibility is the gate both ways, and a VISIBLE decal always carries its wordmark map (blank=0 — r6 t9, no white quads): flag-off vis=${JSON.stringify(liveBadge.off.map((s) => s.vis))}, flag-back vis=${JSON.stringify(liveBadge.back.map((s) => s.vis))} vs brandingOn=${JSON.stringify(liveBadge.wantOn)}; and a player selectModel'ed WHILE flag-off gets policy-correct visibility on flip-back (node pre-existed, vis=${liveBadge.backSwap.vis} vs brandingOn(swapped)=${liveBadge.wantSwap}, r6 t13) — the old clone-time gate lost it (PR #21 r5 t6)`)
   } else rec('branding-live-field-badges', false, 'evaluate threw — live field badge state unverified')
+  // r7 t8: the null-texture SKIP (r6 t9) is a documented degradation, so
+  // it must be TESTED, not assumed — "skip is honest" and "a silently
+  // badge-less car cannot pass" only hold together if the skip path is
+  // actually exercised. Force canvas failure, build a branded clone, and
+  // demand the honest outcome: decal NOT attached (a white quad is
+  // impossible when there is no quad), no crash — then restore the canvas
+  // and rebuild: the badge MUST come back, which is the durable proof
+  // that null is never cached (a cached null would strip the wordmark for
+  // the whole session). Cache cleared first: boot already built this id,
+  // and a warm texture cache would mask the path entirely.
+  const nullSkip = await pKeys.evaluate(() => {
+    const d = window.__dbg
+    const NAME = d.CAR_CONTRACT.badge.nodeName
+    const spec = d.CAR_SPECS.find((s) => s.identity && d.brandingOn(s))
+    if (!spec) return null
+    const orig = HTMLCanvasElement.prototype.getContext
+    const count = (group) => { let n = 0; group.traverse((o) => { if (o.name === NAME) n++ }); return n }
+    let decalAfterNull = -1, decalAfterRestore = -1, crashed = ''
+    d.clearLogoCache()
+    try {
+      HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+        if (type === '2d') return null
+        return orig.call(this, type, ...rest)
+      }
+      const c = d.buildCar(0xf27a1e, spec)
+      decalAfterNull = count(c.group)
+      d.disposeCarTree(c.group)
+    } catch (e) { crashed += String(e).slice(0, 120) } finally {
+      HTMLCanvasElement.prototype.getContext = orig
+    }
+    try {
+      const c2 = d.buildCar(0xf27a1e, spec) // null was never cached → retry must succeed
+      decalAfterRestore = count(c2.group)
+      d.disposeCarTree(c2.group)
+    } catch (e) { crashed += String(e).slice(0, 120) }
+    return { specId: spec.id, decalAfterNull, decalAfterRestore, crashed }
+  }).catch(() => null)
+  rec('branding-null-texture-skip',
+    !!nullSkip && nullSkip.decalAfterNull === 0 && nullSkip.decalAfterRestore === 1 && !nullSkip.crashed,
+    nullSkip
+      ? `with the 2d context forced to fail, ${nullSkip.specId} SKIPS the decal entirely (nodes=${nullSkip.decalAfterNull} — no mapless quad can exist) and the next clone with a working canvas gets it back (nodes=${nullSkip.decalAfterRestore} — null never cached, r6 t9)`
+      : 'null-texture skip unverified (evaluate threw)')
   // ---- PR review R3-2: reconcileAiColours WIRING coverage (core-only pins
   // stayed green under the reviewer's mutations). pKeys is back on the idle
   // title board (toMenu above): swatches + cards take real trusted clicks and

@@ -104,6 +104,15 @@ const byName = (root: THREE.Object3D, name: string): THREE.Object3D | null => {
  * would strip every later clone of that car's wordmark — the callers skip
  * the decal entirely, so a failed canvas must stay retryable. */
 const logoCache = new Map<string, THREE.CanvasTexture>()
+/** TEST HOOK (PR #21 r7 t8, harness-only): drop the wordmark textures so
+ * functional can re-exercise the null-canvas SKIP path on a car that
+ * already booted — the boot-time cache would otherwise mask the whole
+ * degradation. Disposes: these are GPU textures, and the harness may call
+ * this repeatedly. Never called from game code. */
+export function clearLogoCache(): void {
+  for (const t of logoCache.values()) t.dispose()
+  logoCache.clear()
+}
 function logoTexture(id: CarId, maker: string, accent: number): THREE.CanvasTexture | null {
   const hit = logoCache.get(id)
   if (hit) return hit
@@ -273,7 +282,12 @@ export function cloneRealCar(id: CarId, paintHex: number, spec: CarSpec): CarMod
     const map = logoTexture(id, spec.identity.maker, spec.finish.accent)
     if (map) {
       const decal = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.2), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }))
-      decal.name = 'logo-rear'
+      // ONE spelling of the badge node name (PR #21 r7 t15): the contract
+      // is shared with syncFieldBadges and every functional consumer, so a
+      // rename or a second branding surface can no longer leave the decal
+      // permanently un-flipped while all badge recs stay green on the old
+      // string (the trademark escape hatch depends on this).
+      decal.name = CAR_CONTRACT.badge.nodeName
       decal.position.set(...rig.logoAnchor) // tail side (+z), measured tail face + 20 mm
       decal.renderOrder = 3
       decal.visible = brandingOn(spec)
