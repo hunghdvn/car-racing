@@ -104,7 +104,7 @@
       ]
     ]
   },
-  "glbSha256": "f337cdf8d4fc2a22bb21ba48fc694d0e0d4c74b3756e87db1468bf73265a59d9",
+  "glbSha256": "c5619f93d1a9c4401b994cd2ebfcb8d7d56322daeec55aff3c2d650caa214c68",
   "worldBox": {
     "nearZ": -2.38,
     "farZ": 2.305,
@@ -116,5 +116,5 @@
     "nose": false,
     "tail": false
   },
-  "tangentSanitized": 92
+  "tangentSanitized": 56
 }

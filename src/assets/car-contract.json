@@ -20,7 +20,8 @@
       0.5,
       2.5
     ],
-    "ySpikeWarn": 0.3
+    "ySpikeWarn": 0.3,
+    "strideCap": 512
   },
   "badge": {
     "minAboveGc": 0.08,

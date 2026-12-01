@@ -687,21 +687,23 @@ async function processCar(id) {
     for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], b.min[k]); max[k] = Math.max(max[k], b.max[k]) }
     if (b.min[1] < bodyMinY) bodyMinY = b.min[1]
     // the percentile cloud: REAL vertices under the node's own matrix,
-    // deterministically strided (≤ ~512 samples per primitive keeps the
-    // sort cheap on 18k-tri bodies and is byte-reproducible). The r3
-    // 8-corner-per-primitive cloud failed its own purpose (PR #21 r4): a
-    // lone spire primitive put 8 of a few dozen cloud points AT the spire,
-    // so the 1% tail could not cut it — p99 == raw max and "outlier
-    // rejection" degraded to raw bbox. Real vertex mass makes the
-    // percentile mean what it says. Vertices are within their primitive's
-    // attrMinMax, so this cannot poison past what the bbox fold already
-    // reads with the SAME matrix.
+    // deterministically strided (≤ POSE.strideCap samples per primitive keeps
+    // the sort cheap on 18k-tri bodies and is byte-reproducible). The cap
+    // lives in car-contract.json because the carassets tie-in mirrors this
+    // exact cloud — a silent knob change here must be a contract edit both
+    // sides read (PR #21 r6 t12). The r3 8-corner-per-primitive cloud failed
+    // its own purpose (PR #21 r4): a lone spire primitive put 8 of a few
+    // dozen cloud points AT the spire, so the 1% tail could not cut it —
+    // p99 == raw max and "outlier rejection" degraded to raw bbox. Real
+    // vertex mass makes the percentile mean what it says. Vertices are
+    // within their primitive's attrMinMax, so this cannot poison past what
+    // the bbox fold already reads with the SAME matrix.
     for (const prim of node.getMesh().listPrimitives()) {
       const pos = prim.getAttribute('POSITION')
       if (!pos) continue
       const arr = pos.getArray()
       const n = pos.getCount()
-      const stride = Math.max(1, Math.floor(n / 512))
+      const stride = Math.max(1, Math.floor(n / POSE.strideCap))
       for (let i = 0; i < n; i += stride)
         bodyPts.push(xformPoint(mat, [arr[i * 3], arr[i * 3 + 1], arr[i * 3 + 2]]))
     }
@@ -943,74 +945,108 @@ async function processCar(id) {
  * The rig measurements (body ends, pose scale) must survive a single stray
  * spire in the source mesh, so they read percentiles, never a raw bbox. */
 /**
- * Repair degenerate TANGENTs across the document (see call site). A tangent
- * parallel to the normal (|dot|≈1), a NaN component, or a zero NORMAL makes
- * the normalMap shader's bitangent NaN. Gram-Schmidt restores the parallel
- * pair; NaN is unfixable data so it is REPLACED with a clean perpendicular
- * (the old code fed NaN through Gram-Schmidt, wrote NaN back and counted the
- * vertex as fixed — PR #21 r5 t1); a zero normal cannot be repaired toward
- * anything, so the car FAILS rather than ship a shader bomb. Every pass ends
- * with a full re-scan: one surviving degenerate/NaN vertex aborts the bake.
- * The gate scope is the whole document — carassets re-checks every TANGENT
- * prim too, not just the wheels (930 ships three TANGENT prims outside them).
+ * Repair degenerate TANGENTs and audit NORMALs across the document (see the
+ * call site). EVERY threshold below is judged on the NORMALIZED normal
+ * (PR #21 r6 t5): glTF demands unit normals but no validator enforces it,
+ * and these thresholds are calibrated for unit vectors — judging the raw
+ * normal let t ∥ n leave "repaired" output still parallel (n=(0.5,0,0),
+ * t=(1,0,0) shipped at dot 0.5 under the old 0.99 wall) while the SAME
+ * geometry at |n|=2 tripped the post-scan. One normalize, one verdict.
+ * Scope is the whole document AND both attributes (r6 t4): the zero/NaN
+ * NORMAL audit runs on every prim carrying a NORMAL — the flat-shaded
+ * majority ship NORMAL without TANGENT, and the shader lights with that
+ * normal whether or not it has a tangent frame. A TANGENT+NORMAL pair whose
+ * vertex COUNTS disagree fails the bake (r6 t11: the old code skipped such
+ * pairs, shipping un-repaired geometry that the carassets equality assert
+ * then reddened forever — one policy, enforced here, enforced there). NaN
+ * is unfixable data so it is REPLACED with a clean perpendicular; a
+ * non-finite or non-±1 w becomes +1 — three.js multiplies the bitangent by
+ * t.w, so a NaN/zero w is the same black-frame class as a NaN xyz (r6 t3).
+ * A zero normal cannot be repaired toward anything, so the car FAILS rather
+ * than ship a shader bomb. Every pass ends with a full re-scan (w included):
+ * one surviving degenerate/NaN vertex aborts the bake.
  */
 function sanitizeTangents(doc, id) {
   let fixed = 0
+  const unit = (n) => {
+    const l = Math.hypot(n[0], n[1], n[2])
+    if (!(l > 1e-6)) return null
+    return [n[0] / l, n[1] / l, n[2] / l]
+  }
+  // true when the (unit n, any t) pair would make the shader's bitangent
+  // NaN: zero-length tangent, near-parallel with a collapsed cross product,
+  // or any NaN in the products. Judges t only through its own direction.
+  const badPair = (un, t) => {
+    const tl = Math.hypot(t[0], t[1], t[2])
+    if (!(tl > 1e-6)) return true
+    const u = [t[0] / tl, t[1] / tl, t[2] / tl]
+    const dot = un[0] * u[0] + un[1] * u[1] + un[2] * u[2]
+    const cx = un[1] * u[2] - un[2] * u[1]
+    const cy = un[2] * u[0] - un[0] * u[2]
+    const cz = un[0] * u[1] - un[1] * u[0]
+    if (!(Number.isFinite(dot) && Number.isFinite(cx) && Number.isFinite(cy) && Number.isFinite(cz))) return true
+    return Math.abs(dot) > 0.995 && Math.hypot(cx, cy, cz) < 0.05
+  }
   for (const mesh of doc.getRoot().listMeshes()) {
     for (const prim of mesh.listPrimitives()) {
       const T = prim.getAttribute('TANGENT')
       const N = prim.getAttribute('NORMAL')
-      if (!T || !N) continue
+      if (!N) continue
       // float32 is the contract (weld/simplify upstream already require it);
-      // a quantized tangent would sail past every decode-side gate silently
-      if (T.getComponentType() !== 5126 || N.getComponentType() !== 5126 || T.getNormalized() || N.getNormalized())
-        fail(`${id}: mesh ${mesh.getName()} has a non-float32 NORMAL/TANGENT — the pipeline contract is float32`)
-      if (T.getCount() !== N.getCount()) continue
-      const tCount = T.getCount()
-      for (let i = 0; i < tCount; i++) {
-        const n = N.getElement(i, [0, 0, 0])
+      // a quantized normal/tangent would sail past every decode-side gate
+      // silently — enforced on NORMAL alone too, not only inside pairs
+      for (const [name, a] of [['NORMAL', N], ['TANGENT', T]]) {
+        if (a && (a.getComponentType() !== 5126 || a.getNormalized()))
+          fail(`${id}: mesh ${mesh.getName()} ${name} is not float32 — the pipeline contract is float32`)
+      }
+      if (T && T.getCount() !== N.getCount())
+        fail(`${id}: mesh ${mesh.getName()} TANGENT count ${T.getCount()} != NORMAL count ${N.getCount()} — a desynced pair cannot be audited vertex-wise; fix the source bake`)
+      const count = N.getCount()
+      for (let i = 0; i < count; i++) {
+        const un = unit(N.getElement(i, [0, 0, 0]))
+        if (!un) fail(`${id}: mesh ${mesh.getName()} vertex ${i} has a zero/NaN NORMAL — unreparable, fix the source bake`)
+        if (!T) continue // NORMAL-only prim: audited above, nothing to repair
         const t0 = T.getElement(i, [0, 0, 0, 1])
-        const nLen = Math.hypot(n[0], n[1], n[2])
-        if (!(nLen > 1e-6)) fail(`${id}: mesh ${mesh.getName()} vertex ${i} has a zero/NaN NORMAL — unreparable, fix the source bake`)
-        let t = [t0[0], t0[1], t0[2]]
-        const dot = n[0] * t[0] + n[1] * t[1] + n[2] * t[2]
-        const cx = n[1] * t[2] - n[2] * t[1]
-        const cy = n[2] * t[0] - n[0] * t[2]
-        const cz = n[0] * t[1] - n[1] * t[0]
-        const clean = Number.isFinite(dot) && Number.isFinite(cx) && Number.isFinite(cy) && Number.isFinite(cz)
-        if (clean && Math.abs(dot) < 0.99 && Math.hypot(cx, cy, cz) > 0.1) continue
+        const wBad = !(t0[3] === 1 || t0[3] === -1)
+        if (!badPair(un, [t0[0], t0[1], t0[2]]) && !wBad) continue
         // NaN skips Gram-Schmidt entirely (any NaN input re-poisons the
         // output); a zero-length Gram-Schmidt result falls to the same
-        // deterministic perpendicular.
-        if (clean) t = [t[0] - dot * n[0], t[1] - dot * n[1], t[2] - dot * n[2]]
+        // deterministic perpendicular. On the UNIT normal, t − (t·n̂)n is
+        // the complete Gram-Schmidt step — the |n|² divisor is already gone.
+        let t = [t0[0], t0[1], t0[2]]
+        const dot = un[0] * t[0] + un[1] * t[1] + un[2] * t[2]
+        const cx = un[1] * t[2] - un[2] * t[1]
+        const cy = un[2] * t[0] - un[0] * t[2]
+        const cz = un[0] * t[1] - un[1] * t[0]
+        const clean = Number.isFinite(dot) && Number.isFinite(cx) && Number.isFinite(cy) && Number.isFinite(cz)
+        if (clean) t = [t[0] - dot * un[0], t[1] - dot * un[1], t[2] - dot * un[2]]
         let len = Math.hypot(t[0], t[1], t[2])
         if (!(len > 1e-5)) {
-          const [unx, uny, unz] = [n[0] / nLen, n[1] / nLen, n[2] / nLen]
-          const ax = Math.abs(unx) < 0.9 ? [1, 0, 0] : [0, 1, 0]
-          t = [uny * ax[2] - unz * ax[1], unz * ax[0] - unx * ax[2], unx * ax[1] - uny * ax[0]]
+          const ax = Math.abs(un[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]
+          t = [un[1] * ax[2] - un[2] * ax[1], un[2] * ax[0] - un[0] * ax[2], un[0] * ax[1] - un[1] * ax[0]]
           len = Math.hypot(t[0], t[1], t[2]) || 1
         }
-        T.setElement(i, [t[0] / len, t[1] / len, t[2] / len, t0[3]])
+        T.setElement(i, [t[0] / len, t[1] / len, t[2] / len, wBad ? 1 : t0[3]])
         fixed++
       }
     }
   }
   // post-repair scan: the function's promise is "the document leaves here
-  // shader-safe", not "we tried" — anything still degenerate aborts the bake
+  // shader-safe", not "we tried" — anything still degenerate aborts the
+  // bake. Same unit-judged rule, and it reads the fourth tangent component
+  // too (r6 t3: the old scan never looked at w, so a NaN-w vertex was
+  // certified "sanitized" while three.js' bitangent = cross(n,t)·t.w was
+  // still NaN).
   for (const mesh of doc.getRoot().listMeshes()) {
     for (const prim of mesh.listPrimitives()) {
       const T = prim.getAttribute('TANGENT')
       const N = prim.getAttribute('NORMAL')
-      if (!T || !N || T.getCount() !== N.getCount()) continue
+      if (!T || !N) continue // counts enforced equal above
       for (let i = 0; i < T.getCount(); i++) {
-        const n = N.getElement(i, [0, 0, 0])
+        const un = unit(N.getElement(i, [0, 0, 0]))
+        if (!un) fail(`${id}: mesh ${mesh.getName()} vertex ${i} lost its NORMAL to the sanitizer`)
         const t = T.getElement(i, [0, 0, 0, 1])
-        const dot = n[0] * t[0] + n[1] * t[1] + n[2] * t[2]
-        const cx = n[1] * t[2] - n[2] * t[1]
-        const cy = n[2] * t[0] - n[0] * t[2]
-        const cz = n[0] * t[1] - n[1] * t[0]
-        if (!(Number.isFinite(dot) && Number.isFinite(cx) && Number.isFinite(cy) && Number.isFinite(cz)) ||
-            (Math.abs(dot) > 0.995 && Math.hypot(cx, cy, cz) < 0.05))
+        if (!(t[3] === 1 || t[3] === -1) || badPair(un, [t[0], t[1], t[2]]))
           fail(`${id}: mesh ${mesh.getName()} vertex ${i} left the sanitizer degenerate/NaN — refusing to bake`)
       }
     }
@@ -1123,19 +1159,27 @@ function buildCaliperMesh(doc, name, wheelR, cx, cy, cz, sideSign = 1) {
 const ids = process.argv.slice(2).filter((a) => !a.startsWith('-'))
 if (ids.length === 0) Object.keys(CARS).forEach((k) => ids.push(k))
 for (const id of ids) {
-  if (!CARS[id]) fail(`unknown car '${id}' — known: ${Object.keys(CARS).join(', ')}`)
+  if (!CARS[id]) fail(`unknown car '${id}' — known: ${Object.keys(CARS).join(', ')}; run \`npm run optimize-cars\` for all`)
   await processCar(id)
 }
 const total = ids.reduce((a, id) => a + readFileSync(join(OUT, `${id}.glb`)).byteLength, 0)
 console.log(`[cars] total ${(total / 1e6).toFixed(1)} MB across ${ids.length} cars (budget 12 MB)`)
 if (total > 12 * 1024 * 1024) fail(`total ${(total / 1e6).toFixed(1)} MB > 12 MB — tighten budgets`)
+// Sweep stale staged tmps left by a bake killed between writeFileSync and
+// renameSync (Ctrl-C, OOM). They are .gitignored so the checkout looks
+// clean, but the end-of-run GLBs-only gate below would blame whatever run
+// happens to finish next for the previous run's corpse (PR #21 r6 t1).
+for (const f of readdirSync(OUT)) if (/\.glb\.[0-9a-fA-F-]+\.tmp$/.test(f)) rmSync(join(OUT, f))
 // OUT is GLBs-only by contract (git tracks exactly these six files). A
 // format slip — e.g. io.write inferring text-gltf from an unexpected staged
 // extension — sprays sidecar .bin/webp next to the models, which the game
 // never fetches but CI shasums and reviewers read (r5 self-catch). Fail
 // loudly instead of shipping a directory that drifts from the checkout.
+// expected is the FULL tracked set, not the argv subset: `optimize-cars
+// carrera` must not report the other five committed GLBs as "strays"
+// (r6 t1 — partial runs are the documented single-car tuning workflow).
 {
-  const expected = new Set([...ids.map((id) => `${id}.glb`)])
+  const expected = new Set(Object.keys(CARS).map((id) => `${id}.glb`))
   const stray = readdirSync(OUT).filter((f) => !expected.has(f))
   if (stray.length) fail(`public/models holds untracked strays: ${stray.join(', ')} — the bake wrote sidecars; clean them and fix the writer`)
 }
