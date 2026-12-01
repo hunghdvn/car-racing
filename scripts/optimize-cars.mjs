@@ -30,7 +30,7 @@
  * and mislabelled L/R hubs shipped). `npm run optimize-cars && npm run
  * emit-rigs` is the full asset rebuild. Tuning knobs live in CARS below.
  * ----------------------------------------------------------------------- */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -59,6 +59,13 @@ import sharp from 'sharp'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const SRC = join(root, 'assets-src')
 const OUT = join(root, 'public', 'models')
+// One spelling for the staged-tmp name (PR #21 r7 t9): the writer stamps
+// it, the sweeper matches with it, and a self-check at the write site
+// reddens any future format slip that would leave corpses invisible to
+// the sweep (the old split — hand-built writer string vs hand-copied
+// sweeper alphabet — meant a suffix change silently resurrected the r6 t1
+// stray-gate false blame).
+const STAGED_RE = /\.glb\.[0-9a-fA-F-]+\.tmp$/
 
 /* Per-car tuning table — the single source of pipeline knobs. wheelMatch /
  * drop / glass are regex strings matched against node AND material names.
@@ -566,7 +573,10 @@ async function processCar(id) {
     const budget = cfg.wheelTris ?? 14000
     if (wheelTris > budget) {
       const ratio = Math.min(0.9, budget / wheelTris)
-      for (const p of wheelPrims) simplifyPrimitive(p, { simplifier: MeshoptSimplifier, ratio, error: 2e-2 })
+      // POSE.wheelSimplifyError is a CONTRACT key (PR #21 r7 t14): the
+      // carassets hub tolerance is this number × poseScale + rounding, so
+      // retuning it silently would redden a correct GLB forever (m11 class).
+      for (const p of wheelPrims) simplifyPrimitive(p, { simplifier: MeshoptSimplifier, ratio, error: POSE.wheelSimplifyError })
       console.log(`[cars] ${id}: wheels ${wheelTris} -> ${wheelPrims.reduce((a, p) => a + primTris(p), 0)} tris (spin budget ${budget})`)
     }
   }
@@ -671,7 +681,9 @@ async function processCar(id) {
     // fully-sub-floor strays — paint-shop decals, jack stands, parking lines —
     // can never be seen once the wheels sit on the road: delete them outright
     // so they neither clip the floor nor poison the scale/clearance metrics.
-    if (b.max[1] < wheelBottom - 0.02) {
+    // POSE.subFloorDrop is a CONTRACT key (r7 t14): the tie-in mirrors this
+    // drop rule at 0.02·scale; the two halves must move together.
+    if (b.max[1] < wheelBottom - POSE.subFloorDrop) {
       console.log(`[cars] ${id}: dropped sub-floor node ${node.getName()} (${nodeTris(node)} tris)`)
       node.getParentNode()?.removeChild(node)
       continue
@@ -687,8 +699,12 @@ async function processCar(id) {
     for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], b.min[k]); max[k] = Math.max(max[k], b.max[k]) }
     if (b.min[1] < bodyMinY) bodyMinY = b.min[1]
     // the percentile cloud: REAL vertices under the node's own matrix,
-    // deterministically strided (≤ POSE.strideCap samples per primitive keeps
-    // the sort cheap on 18k-tri bodies and is byte-reproducible). The cap
+    // deterministically strided. The sampler caps the STRIDE, not the
+    // sample count: stride = max(1, floor(n/cap)) means a prim contributes
+    // ≤ min(n, 2·cap − 1) samples (n ∈ (cap, 2·cap) strides at 1 — PR #21
+    // r7 t12: the old comment promised "≤ cap samples/prim", which the
+    // floor never delivered, and the tie-in's slack calibration cites this
+    // bound). Byte-reproducible either way. The cap
     // lives in car-contract.json because the carassets tie-in mirrors this
     // exact cloud — a silent knob change here must be a contract edit both
     // sides read (PR #21 r6 t12). The r3 8-corner-per-primitive cloud failed
@@ -857,6 +873,9 @@ async function processCar(id) {
   // The tmp suffix matches the *.tmp gitignore, like emit-rigs' staging.
   const out = join(OUT, `${id}.glb`)
   const staged = `${out}.${randomUUID()}.tmp`
+  // If this ever fails, the STAGED_RE sweeper above is blind to the new
+  // name and ctrl-C corpses will come back as "untracked strays" (r7 t9).
+  if (!STAGED_RE.test(staged)) fail(`${id}: staged path "${staged}" does not match STAGED_RE — fix the writer or the sweep breaks`)
   // writeBinary, NOT io.write(staged): NodeIO picks GLB-vs-text-gltf from
   // the file EXTENSION (/\.glb$/), and a .tmp staged path silently became a
   // TEXT glTF plus a sidecar .bin of loose textures sprayed into
@@ -965,34 +984,55 @@ async function processCar(id) {
  * class as a NaN xyz, and keeping the sign preserves the frame's handedness
  * (r6 t3).
  * A zero normal cannot be repaired toward anything, so the car FAILS rather
- * than ship a shader bomb. Every pass ends with a full re-scan (w included):
- * one surviving degenerate/NaN vertex aborts the bake.
+ * than ship a shader bomb. A TANGENT WITHOUT A NORMAL also fails the bake
+ * (PR #21 r7 t5: the pair predicate has nothing to judge against, three.js
+ * cannot light it, and a silent skip let one TANGENT-only prim smuggle
+ * quantized/NaN tangents past every pass — the exact m04 asymmetry run
+ * through the other door). The magnitude of t is judged too: a finite
+ * monster like (1e20,0,0) normalizes clean in f64 but its fp32 GPU copy
+ * overflows dot(t,t) to INF inside the shader's bitangent normalize —
+ * the same NaN-black class r4 shipped, so |t| outside (unitFloor, magMax)
+ * is repaired to a unit direction. Every threshold is a car-contract.json
+ * `tangent` key (r7 t11): the carassets gate imports the SAME object, so
+ * a "tighten the gate" commit that forgets the pipeline is now a compile-
+ * visible edit, not a silent half-move. Every pass ends with a full
+ * re-scan (w included): one surviving degenerate/NaN vertex aborts the
+ * bake.
  */
 function sanitizeTangents(doc, id) {
+  const TANG = CONTRACT.tangent
   let fixed = 0
   const unit = (n) => {
     const l = Math.hypot(n[0], n[1], n[2])
-    if (!(l > 1e-6)) return null
+    if (!(l > TANG.unitFloor)) return null
     return [n[0] / l, n[1] / l, n[2] / l]
   }
   // true when the (unit n, any t) pair would make the shader's bitangent
-  // NaN: zero-length tangent, near-parallel with a collapsed cross product,
+  // NaN or INF: zero-length or NaN tangent, a finite monster that fp32
+  // overflows in the shader's own normalize (r7 t5: dot(1e20,1e20) = INF →
+  // 0/0 → NaN bitangent), near-parallel with a collapsed cross product,
   // or any NaN in the products. Judges t only through its own direction.
   const badPair = (un, t) => {
     const tl = Math.hypot(t[0], t[1], t[2])
-    if (!(tl > 1e-6)) return true
+    if (!(tl > TANG.unitFloor) || !(tl < TANG.magMax)) return true
     const u = [t[0] / tl, t[1] / tl, t[2] / tl]
     const dot = un[0] * u[0] + un[1] * u[1] + un[2] * u[2]
     const cx = un[1] * u[2] - un[2] * u[1]
     const cy = un[2] * u[0] - un[0] * u[2]
     const cz = un[0] * u[1] - un[1] * u[0]
     if (!(Number.isFinite(dot) && Number.isFinite(cx) && Number.isFinite(cy) && Number.isFinite(cz))) return true
-    return Math.abs(dot) > 0.995 && Math.hypot(cx, cy, cz) < 0.05
+    return Math.abs(dot) > TANG.pairDot && Math.hypot(cx, cy, cz) < TANG.pairCross
   }
   for (const mesh of doc.getRoot().listMeshes()) {
     for (const prim of mesh.listPrimitives()) {
       const T = prim.getAttribute('TANGENT')
       const N = prim.getAttribute('NORMAL')
+      // r7 t5: a tangent frame with no normal to be tangent to is a broken
+      // bake, not an audit edge case — nothing judges or consumes it, and
+      // skipping it silently was the door a quantized/NaN TANGENT walked
+      // through while every pass looked the other way.
+      if (T && !N)
+        fail(`${id}: mesh ${mesh.getName()} declares TANGENT without NORMAL — no pair exists to audit; fix the source bake`)
       if (!N) continue
       // float32 is the contract (weld/simplify upstream already require it);
       // a quantized normal/tangent would sail past every decode-side gate
@@ -1023,7 +1063,9 @@ function sanitizeTangents(doc, id) {
         const clean = Number.isFinite(dot) && Number.isFinite(cx) && Number.isFinite(cy) && Number.isFinite(cz)
         if (clean) t = [t[0] - dot * un[0], t[1] - dot * un[1], t[2] - dot * un[2]]
         let len = Math.hypot(t[0], t[1], t[2])
-        if (!(len > 1e-5)) {
+        // Inf magnitudes normalize to 0/0 = NaN, so they join NaN in the
+        // REPLACED branch (r7 t5): no repair arithmetic survives them.
+        if (!(len > 1e-5) || !Number.isFinite(len)) {
           const ax = Math.abs(un[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]
           t = [un[1] * ax[2] - un[2] * ax[1], un[2] * ax[0] - un[0] * ax[2], un[0] * ax[1] - un[1] * ax[0]]
           len = Math.hypot(t[0], t[1], t[2]) || 1
@@ -1171,7 +1213,11 @@ if (total > 12 * 1024 * 1024) fail(`total ${(total / 1e6).toFixed(1)} MB > 12 MB
 // renameSync (Ctrl-C, OOM). They are .gitignored so the checkout looks
 // clean, but the end-of-run GLBs-only gate below would blame whatever run
 // happens to finish next for the previous run's corpse (PR #21 r6 t1).
-for (const f of readdirSync(OUT)) if (/\.glb\.[0-9a-fA-F-]+\.tmp$/.test(f)) rmSync(join(OUT, f))
+// AGE GUARD (r7 t9): two terminals may per-car-bake in parallel — the
+// documented tuning workflow — so only corpses older than a whole bake
+// (30 min) die here; a live sibling run's staged file is minutes young.
+for (const f of readdirSync(OUT))
+  if (STAGED_RE.test(f) && Date.now() - statSync(join(OUT, f)).mtimeMs > 30 * 60_000) rmSync(join(OUT, f))
 // OUT is GLBs-only by contract (git tracks exactly these six files). A
 // format slip — e.g. io.write inferring text-gltf from an unexpected staged
 // extension — sprays sidecar .bin/webp next to the models, which the game

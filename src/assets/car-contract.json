@@ -21,13 +21,22 @@
       2.5
     ],
     "ySpikeWarn": 0.3,
-    "strideCap": 512
+    "strideCap": 512,
+    "wheelSimplifyError": 0.02,
+    "subFloorDrop": 0.02
+  },
+  "tangent": {
+    "unitFloor": 0.000001,
+    "magMax": 1000000,
+    "pairDot": 0.995,
+    "pairCross": 0.05
   },
   "badge": {
     "minAboveGc": 0.08,
     "maxAboveGc": 0.35,
     "tailUnder": 0.05,
-    "tailWindow": 0.35
+    "tailWindow": 0.35,
+    "nodeName": "logo-rear"
   },
   "materials": {
     "brakeDisc": "brake-disc",
