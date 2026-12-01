@@ -467,7 +467,8 @@ findings. Second delta against the plan text:
   no longer be re-derived (or mis-derived) per measurement — round 3 found
   an x-sign, an end-swap and a label ternary each reading the same fact.
 - Body scale is a 1st/99th-percentile of a vertex cloud sampled from the
-  nodes that OWN meshes (any children or not; strided ≤512 samples/prim),
+  nodes that OWN meshes (any children or not; per-prim stride-capped
+  sampler, stride = max(1, floor(n/512)) — so ≤ min(n, 2·512−1) samples),
   under their own world matrices. (Rounds: r3 sampled 8 bbox-corners/prim,
   which degraded outlier rejection to raw bbox; r4 first excluded group
   nodes entirely, which silently dropped their geometry — both stories
@@ -494,7 +495,7 @@ findings. Second delta against the plan text:
   report first) and fails on any drift. Full re-bake determinism stays a
   local discipline, checked by hand after pipeline changes.
 
-### Round 5 (delta `fed09e6`→`67da605`, reviewer head `67da605`)
+### Round 5 (delta `67da605`→`589ffe2`, head `589ffe2`)
 
 The r4 gates largely REPLAYED pipeline formulas over self-declared report
 fields; round 5 made the evidence measure itself:
@@ -522,7 +523,7 @@ fields; round 5 made the evidence measure itself:
   were the last hard-coders. The licence `<em>` got its CSS.
 
 
-### Round 6 (head `589ffe2`)
+### Round 6 (delta `589ffe2`→`5754a04`, head `5754a04`)
 
 Round 6 closed the "gates that cannot be edited into passing" class on the
 tie-in itself:
@@ -533,8 +534,21 @@ tie-in itself:
   majority included — enforces TANGENT/NORMAL vertex-count equality as a
   bake FAIL, and a non-±1 `TANGENT.w` collapses onto its own sign (NaN →
   +1; three.js scales the bitangent by w, keeping the sign keeps the
-  frame's handedness). carrera now ships 56 repaired vertices where the
-  raw-dot judge saw 27; the other five GLBs are byte-identical.
+  frame's handedness). carrera now ships 56 repaired vertices; the
+  previous raw-dot judge had reported **92** (the 589ffe2 report) — the
+  36-vertex delta were false positives where non-unit normals inflated
+  |dot| past the wall (the old judge ALSO missed genuine parallels at
+  |n|≠1 — its errors ran both directions; net, on the shipped cars, it
+  over-reported), so restoring raw-dot judging would resurrect both
+  (be5ee60's commit body repeats the r4 rear-tire subset "27" as the
+  baseline — that was never the whole-document count; this line is the
+  corrected record). Byte-stability of all six committed GLBs under the
+  CURRENT rules is artifact-backed: `node scripts/optimize-cars.mjs` is a
+  verified byte-exact no-op at this head, and
+  `rigs/reports/w-distribution.json` (from `scripts/w-distribution.mjs`,
+  gated by carassets) shows every shipped TANGENT.w already ∈ {±1} — the
+  w-sign rule cannot fire on these bytes, so no future bake can silently
+  desync glbSha256 from its report.
 - The tie-in's decoder is adversarial-proof: BIN-chunk bounds checked
   before allocation (corrupt count → assert naming the file, not a
   process-wide RangeError), `isFloat32(POSITION)` asserted BEFORE decode
