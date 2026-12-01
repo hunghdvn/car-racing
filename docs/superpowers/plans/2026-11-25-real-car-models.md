@@ -230,7 +230,7 @@ Do **not** touch `scripts/shots.mjs`, `scripts/audit-shots.mjs`, `scripts/noleak
 **Files:**
 - Create: `scripts/optimize-cars.mjs`
 - Modify: `package.json` (scripts + devDeps), `src/three-addons.d.ts` (later task needs it, not here)
-- Generate: `public/models/*.glb`, `build/cars/<id>.report.json`
+- Generate: `public/models/*.glb`, `rigs/reports/<id>.report.json`
 - Fill: `CAR_RIGS` entries + enable `tests/all.ts` import from Task 2
 
 - [ ] **Step 1: Deps.** `npm i -D @gltf-transform/core @gltf-transform/extensions @gltf-transform/functions sharp` and `"optimize-cars": "node scripts/optimize-cars.mjs"` in `package.json` scripts.
@@ -257,10 +257,10 @@ Do **not** touch `scripts/shots.mjs`, `scripts/audit-shots.mjs`, `scripts/noleak
   7. **Wheel canonicalisation:** for each config `wheels[i]` name, find the node; rename the node to `wheel-fl-lr`/`wheel-fr-lr`/`wheel-rl-lr`/`wheel-rr-lr` in [fl,fr,rl,rr] order (sort matched nodes by (sign of x, sign of z) from world bbox centers); inside each, rename the largest-tri mesh `tire` and its brake mesh (smallest child near center, or config `brakeName`) to `brake-<corner>-lr`.
   8. **Unit + ground normalisation:** measure scene bbox; uniform `scale = TARGET_LEN / len` where `TARGET_LEN = 4.55` m (matches the procedural footprint); translate so min-Y = the report's `groundClearance` (measured as wheel-center Y − measured wheel radius; wheels must touch the ground plane within 0.01 m — if not, shift the whole scene so wheel bottoms sit at 0 and body min-Y becomes the clearance readout).
   9. **Texture compress:** `textureCompress({ targetSize: bodyTex/detailTex, encoder: 'webp', quality: 82 })` (sharp-backed).
-  10. `prune()` (keep materials/nodes referenced by canonical names!), write `public/models/<id>.glb`, report to `build/cars/<id>.report.json` containing: bbox, triangles, texture sizes, **ready-to-paste `CarRig` literal** (measured `wheelRadius` per corner = bbox vertical extent / 2 of each canonical wheel node, `groundClearance`, `caliperColor: <config default>`, `bakedPaint`, `lampGlow: true`, `logoAnchor: [0, bodyMinY+0.35, +len/2 − 0.15]`, `nitroAnchor: [[±0.18, 0.22, +len/2 − 0.05]]`).
+  10. `prune()` (keep materials/nodes referenced by canonical names!), write `public/models/<id>.glb`, report to `rigs/reports/<id>.report.json` containing: bbox, triangles, texture sizes, **ready-to-paste `CarRig` literal** (measured `wheelRadius` per corner = bbox vertical extent / 2 of each canonical wheel node, `groundClearance`, `caliperColor: <config default>`, `bakedPaint`, `lampGlow: true`, `logoAnchor: [0, bodyMinY+0.35, +len/2 − 0.15]`, `nitroAnchor: [[±0.18, 0.22, +len/2 − 0.05]]`).
   11. **Budget gate:** total `public/models/*.glb` ≤ 12 MB and each ≤ 60k tris — else `process.exit(1)`.
 
-- [ ] **Step 4: Run per car, iterate the config table.** `node scripts/optimize-cars.mjs r34` → inspect `build/cars/r34.report.json` (wheel node names discovered, hue bins, drop list hits) → fix `wheels`/`paintHue`/`drop` for that car → rerun until the report is sane (4 wheels found, ≥1 paint material unless intentionally baked, tris under budget). Repeat for all five. This step is where real-world mess is absorbed — expect several passes per car.
+- [ ] **Step 4: Run per car, iterate the config table.** `node scripts/optimize-cars.mjs r34` → inspect `rigs/reports/r34.report.json` (wheel node names discovered, hue bins, drop list hits) → fix `wheels`/`paintHue`/`drop` for that car → rerun until the report is sane (4 wheels found, ≥1 paint material unless intentionally baked, tris under budget). Repeat for all five. This step is where real-world mess is absorbed — expect several passes per car.
 
 - [ ] **Step 5: Paste measured rig literals into `src/assets/CarRigs.ts`** (all five), add `import './cases/carassets.test'` to `tests/all.ts`.
 
@@ -521,3 +521,37 @@ fields; round 5 made the evidence measure itself:
   CONTRACT READER too (node prefixes, material names, bands) — producers
   were the last hard-coders. The licence `<em>` got its CSS.
 
+
+### Round 6 (head `589ffe2`)
+
+Round 6 closed the "gates that cannot be edited into passing" class on the
+tie-in itself:
+
+- `sanitizeTangents` judges EVERY threshold on the NORMALIZED normal (raw
+  judging let t ∥ n ship at |n|≠1 and tripped its own post-scan at |n|=2),
+  audits NORMAL zero/NaN on every NORMAL prim — the TANGENT-less flat-shaded
+  majority included — enforces TANGENT/NORMAL vertex-count equality as a
+  bake FAIL, and normalises a non-±1 `TANGENT.w` to +1 (three.js scales the
+  bitangent by w). carrera now ships 56 repaired vertices where the
+  raw-dot judge saw 27; the other five GLBs are byte-identical.
+- The tie-in's decoder is adversarial-proof: BIN-chunk bounds checked
+  before allocation (corrupt count → assert naming the file, not a
+  process-wide RangeError), `isFloat32(POSITION)` asserted BEFORE decode
+  (a quantized prim can no longer vanish from the cloud silently), and
+  mesh nodes unreachable from vr-rig fail with the node name.
+- The body-cloud filters are INVARIANT through the pose: sub-floor −0.02·
+  scale, x bound 1.2·max(track, scale), z anchored at the TABLE wheel-mid —
+  the same affine quantities the pipeline's source-space step 6 uses. The
+  wheel hub tolerance is 2 cm of SOURCE space × scale (+ rounding), not a
+  raw 2 cm.
+- ySpread is bounded against the container on BOTH sides (an edited-to-zero
+  report can no longer pass while the raw top sits half a metre above).
+- The stride cap moved into `car-contract.json` (pinned by the tripwire
+  test); every run logs per-car striding headroom so the next bake eating
+  the 0.1 m budget is visible in CI output before it reddens anything.
+- The decal cannot ship as a white quad: a null `logoTexture` SKIPS the
+  decal (and is never cached — transient canvas failure must retry), and
+  functional's badgeState fails any VISIBLE decal whose material has no
+  map. The `logo` integrity flag now checks `visible === true` at boot
+  (always-attach had made node presence vacuous), and the swapped-car
+  expectation derives from `brandingOn`, honouring per-car CC-BY-NC pins.

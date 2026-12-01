@@ -97,15 +97,21 @@ const byName = (root: THREE.Object3D, name: string): THREE.Object3D | null => {
   return found
 }
 
-/** per-id wordmark texture: canvas shield + maker name (Textures.ts idiom) */
-const logoCache = new Map<string, THREE.CanvasTexture | null>()
+/** per-id wordmark texture: canvas shield + maker name (Textures.ts idiom).
+ * Returns null when the 2d context cannot be had (no document in node, or
+ * getContext exhausted on a canvas-capped page). NULL IS NEVER CACHED
+ * (PR #21 r6 t9): the failure is often transient, and a permanent null
+ * would strip every later clone of that car's wordmark — the callers skip
+ * the decal entirely, so a failed canvas must stay retryable. */
+const logoCache = new Map<string, THREE.CanvasTexture>()
 function logoTexture(id: CarId, maker: string, accent: number): THREE.CanvasTexture | null {
-  if (logoCache.has(id)) return logoCache.get(id)!
-  if (typeof document === 'undefined') { logoCache.set(id, null); return null }
+  const hit = logoCache.get(id)
+  if (hit) return hit
+  if (typeof document === 'undefined') return null
   const c = document.createElement('canvas')
   c.width = 256; c.height = 96
   const g = c.getContext('2d')
-  if (!g) { logoCache.set(id, null); return null }
+  if (!g) return null
   g.clearRect(0, 0, 256, 96)
   g.beginPath()
   g.ellipse(128, 48, 118, 40, 0, 0, Math.PI * 2)
@@ -257,12 +263,22 @@ export function cloneRealCar(id: CarId, paintHex: number, spec: CarSpec): CarMod
   // the old `?? true` defaulted the OPPOSITE way from carDisplayName
   // (PR #21 r3).
   if (spec.identity) {
-    const decal = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.2), new THREE.MeshBasicMaterial({ map: logoTexture(id, spec.identity.maker, spec.finish.accent), transparent: true, depthWrite: false }))
-    decal.name = 'logo-rear'
-    decal.position.set(...rig.logoAnchor) // tail side (+z), measured tail face + 20 mm
-    decal.renderOrder = 3
-    decal.visible = brandingOn(spec)
-    group.add(decal) // plane normal +z ⇒ reads correctly from behind, no mirror
+    // a NULL texture (no document / 2d context exhausted) SKIPS the decal
+    // (PR #21 r6 t9): MeshBasicMaterial with map:null renders a SOLID WHITE
+    // 0.6×0.2 m quad at the tail anchor — a blank shield is worse than no
+    // badge, and the old always-attach blessed it (ex/vis green on a white
+    // quad). Skipping is the honest degradation, and functional's
+    // badgeState now fails on any mapless visible quad, so a silently
+    // badge-less car cannot pass either.
+    const map = logoTexture(id, spec.identity.maker, spec.finish.accent)
+    if (map) {
+      const decal = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.2), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }))
+      decal.name = 'logo-rear'
+      decal.position.set(...rig.logoAnchor) // tail side (+z), measured tail face + 20 mm
+      decal.renderOrder = 3
+      decal.visible = brandingOn(spec)
+      group.add(decal) // plane normal +z ⇒ reads correctly from behind, no mirror
+    }
   }
 
   // nitro flames (hidden until setNitro; scale along the +z tail axis)

@@ -33,8 +33,9 @@ License notes:
 Vehicle **names** are trademarks of Nissan, Porsche AG and Lamborghini; real
 names and maker badges render only when the `REAL_BRANDING` flag is on. The
 game is an unofficial fan project with no affiliation or endorsement. With
-the flag off, no real name or wordmark decal is attached (the optimised GLB
-geometry still drives the car). The `?proc=1` kill switch goes further:
+the flag off, no real name or wordmark is RENDERED (the decal node is
+attached at build time but hidden — one mechanism, visibility is the gate;
+`?proc=1` remains the no-decal-at-all path). The `?proc=1` kill switch goes further:
 every car is rebuilt by the procedural builder — original geometry only, no
 GLB asset in play. A GLB that fails its rig validation or fails to load
 falls back to procedural FOR THAT CAR for the session; nothing rebuilds it

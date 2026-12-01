@@ -718,7 +718,17 @@ try {
           hubY: car.wheels.every((w, i) => Math.abs((w.hubY ?? -999) - rig.wheelPos[i][1]) < 1e-9),
           frontMinusZ,
           paint: painted > 0 || rig.bakedPaint,
-          logo: !d.brandingOn(spec) || !!byName('logo-rear'), nitro: (car.nitroTips ?? []).length === 2, // per-car gate (r4: global flag ignored REAL[id].realBranding = false pins — a CC-BY-NC pin reddened CI forever)
+          // r6 t10: after always-attach (b5c114b) node existence became
+          // vacuous — the old `!!byName('logo-rear')` stayed true with
+          // visible:false, and no other rec reads boot-time visibility
+          // (every flip runs syncFieldBadges, healing any broken clone-time
+          // assignment before liveBadge ever snapshots). Assert what the
+          // rec message claims: a branded row's decal must EXIST AND be
+          // VISIBLE on the boot clone; deleting CarLibrary's visible
+          // assignment reddens this. Pin-off rows short-circuit — the
+          // hidden direction is logoFlagOff's job.
+          logo: !d.brandingOn(spec) || (decal?.visible === true),
+          nitro: (car.nitroTips ?? []).length === 2, // per-car gate (r4: global flag ignored REAL[id].realBranding = false pins — a CC-BY-NC pin reddened CI forever)
           sharesTpl,
           glowCoherent: glowN === (rig.lampGlow ? 4 : 0),
           glowOn: glowOnN === 4,
@@ -758,7 +768,7 @@ try {
     const ids = Object.keys(rigsOut)
     const bad = ids.filter((id) => !Object.values(rigsOut[id]).every(Boolean))
     rec('glb-rigs-integrity', ids.length === 6 && bad.length === 0,
-      bad.length === 0 ? `all six GLB clones pass the rig contract (pivots, spin reparenting, brake-under-wheel, grounded, radii, hubY rides the measured hub, geometry front-at-−z, paint bound to meshes, logo on, logo node present-but-hidden flag-off, nitro, clone shares template geometry, glow planes match the lampGlow flag BOTH ways, brake disc + caliper DoubleSide, badge faces +z, cache-survives-dispose)`
+      bad.length === 0 ? `all six GLB clones pass the rig contract (pivots, spin reparenting, brake-under-wheel, grounded, radii, hubY rides the measured hub, geometry front-at-−z, paint bound to meshes, logo node present and VISIBLE at boot on branded rows — r6 t10, logo node present-but-hidden flag-off, nitro, clone shares template geometry, glow planes match the lampGlow flag BOTH ways, brake disc + caliper DoubleSide, badge faces +z, cache-survives-dispose)`
         : `failed flags: ${bad.map((id) => `${id}: ${Object.entries(rigsOut[id]).filter(([, v]) => !v).map(([k]) => k).join(',')}`).join(' | ')}`)
   }
 
@@ -1111,31 +1121,53 @@ try {
   const liveBadge = await pKeys.evaluate(() => {
     const d = window.__dbg
     const groups = () => [d.game.car, ...d.game.aiCars]
-    const badgeState = (car) => { let ex = 0, vis = 0; car.group.traverse((o) => { if (o.name === 'logo-rear') { ex++; if (o.visible) vis++ } }); return { ex, vis } }
+    // blank counts VISIBLE logo quads whose material carries no wordmark
+    // texture — the r6 t9 white-quad class: a MeshBasicMaterial with
+    // map:null shows a solid white shield, and ex/vis alone graded it
+    // green. CarLibrary now skips the decal on a null texture; this is the
+    // tripwire that a future regression re-introduces the blank.
+    const badgeState = (car) => {
+      let ex = 0, vis = 0, blank = 0
+      car.group.traverse((o) => {
+        if (o.name !== 'logo-rear') return
+        ex++
+        if (!o.visible) return
+        vis++
+        const ms = Array.isArray(o.material) ? o.material : [o.material]
+        if (!ms.some((m) => m && m.map)) blank++
+      })
+      return { ex, vis, blank }
+    }
     const snapshot = () => groups().map(badgeState)
     const specs = () => [d.game.selectedSpec, ...d.game.ai.map((a) => a.spec)]
     const on0 = d.getRealBranding()
     const originalId = d.game.selectedSpec.id
     const swapId = ['centenario', 'terzo', 's15', 'r34'].find((x) => x !== originalId) ?? 's15'
-    let off = null, back = null, wantOn = null, swappedTo = null, offSwap = null, backSwap = null
+    let off = null, back = null, wantOn = null, swappedTo = null, offSwap = null, backSwap = null, wantSwap = null
     try {
       d.setRealBranding(false); off = snapshot()
       swappedTo = window.__selectModel(swapId)
       offSwap = badgeState(d.game.car)
       d.setRealBranding(true)
-      back = snapshot(); backSwap = badgeState(d.game.car)
+      back = snapshot()
+      backSwap = badgeState(d.game.car)
+      // r6 t13: the swapped-in car's expectation derives from brandingOn
+      // JUST like every other row's — this population IS the escape
+      // hatch's (REAL[id].realBranding=false pins are documented), so a
+      // hardcoded vis===1 would redden a policy-correct pin-off car.
+      wantSwap = d.brandingOn(d.game.selectedSpec) ? 1 : 0
       wantOn = specs().map((s) => (d.brandingOn(s) ? 1 : 0))
     } finally { d.setRealBranding(on0); window.__selectModel(originalId) }
-    return { off, back, backSwap, offSwap, wantOn, swapId, swappedTo }
+    return { off, back, backSwap, offSwap, wantOn, wantSwap, swapId, swappedTo }
   }).catch(() => null)
   if (liveBadge) {
-    const ok = liveBadge.off.every((s) => s.ex === 1 && s.vis === 0)
-      && liveBadge.back.every((s, i) => s.ex === 1 && s.vis === liveBadge.wantOn[i])
+    const ok = liveBadge.off.every((s) => s.ex === 1 && s.vis === 0 && s.blank === 0)
+      && liveBadge.back.every((s, i) => s.ex === 1 && s.vis === liveBadge.wantOn[i] && s.blank === 0)
       && liveBadge.swappedTo === liveBadge.swapId
-      && liveBadge.offSwap.ex === 1 && liveBadge.offSwap.vis === 0
-      && liveBadge.backSwap.ex === 1 && liveBadge.backSwap.vis === 1
+      && liveBadge.offSwap.ex === 1 && liveBadge.offSwap.vis === 0 && liveBadge.offSwap.blank === 0
+      && liveBadge.backSwap.ex === 1 && liveBadge.backSwap.vis === liveBadge.wantSwap && liveBadge.backSwap.blank === 0
     rec('branding-live-field-badges', ok,
-      `decals exist always (ex=1 — ONE mechanism since r5), visibility is the gate both ways: flag-off vis=${JSON.stringify(liveBadge.off.map((s) => s.vis))}, flag-back vis=${JSON.stringify(liveBadge.back.map((s) => s.vis))} vs brandingOn=${JSON.stringify(liveBadge.wantOn)}; and a player selectModel'ed WHILE flag-off gets its badge on flip-back (node pre-existed, ${liveBadge.backSwap.vis}) — the old clone-time gate lost it (PR #21 r5 t6)`)
+      `decals exist always (ex=1 — ONE mechanism since r5), visibility is the gate both ways, and a VISIBLE decal always carries its wordmark map (blank=0 — r6 t9, no white quads): flag-off vis=${JSON.stringify(liveBadge.off.map((s) => s.vis))}, flag-back vis=${JSON.stringify(liveBadge.back.map((s) => s.vis))} vs brandingOn=${JSON.stringify(liveBadge.wantOn)}; and a player selectModel'ed WHILE flag-off gets policy-correct visibility on flip-back (node pre-existed, vis=${liveBadge.backSwap.vis} vs brandingOn(swapped)=${liveBadge.wantSwap}, r6 t13) — the old clone-time gate lost it (PR #21 r5 t6)`)
   } else rec('branding-live-field-badges', false, 'evaluate threw — live field badge state unverified')
   // ---- PR review R3-2: reconcileAiColours WIRING coverage (core-only pins
   // stayed green under the reviewer's mutations). pKeys is back on the idle
