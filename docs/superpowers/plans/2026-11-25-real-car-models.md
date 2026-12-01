@@ -531,8 +531,9 @@ tie-in itself:
   judging let t ∥ n ship at |n|≠1 and tripped its own post-scan at |n|=2),
   audits NORMAL zero/NaN on every NORMAL prim — the TANGENT-less flat-shaded
   majority included — enforces TANGENT/NORMAL vertex-count equality as a
-  bake FAIL, and normalises a non-±1 `TANGENT.w` to +1 (three.js scales the
-  bitangent by w). carrera now ships 56 repaired vertices where the
+  bake FAIL, and a non-±1 `TANGENT.w` collapses onto its own sign (NaN →
+  +1; three.js scales the bitangent by w, keeping the sign keeps the
+  frame's handedness). carrera now ships 56 repaired vertices where the
   raw-dot judge saw 27; the other five GLBs are byte-identical.
 - The tie-in's decoder is adversarial-proof: BIN-chunk bounds checked
   before allocation (corrupt count → assert naming the file, not a
