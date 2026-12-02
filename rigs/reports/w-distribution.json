@@ -1,0 +1,41 @@
+{
+  "note": "node scripts/w-distribution.mjs — regenerate with any GLB re-bake; carassets gates this",
+  "cars": {
+    "930": {
+      "plusOne": 8482,
+      "minusOne": 1793,
+      "other": 0,
+      "glbSha256": "a8bccb37ca71a47a7874b73daa772eff45ed413bec32dc49e2af35f8a81d8e94"
+    },
+    "r34": {
+      "plusOne": 75,
+      "minusOne": 82,
+      "other": 0,
+      "glbSha256": "b7c2a317e219614409f5be903fff690aa72176a6d7ecf462c9eff7069a619df2"
+    },
+    "s15": {
+      "plusOne": 0,
+      "minusOne": 0,
+      "other": 0,
+      "glbSha256": "42aa65e594a794b97b7d95ce872c9026fcf444296266d07e3c053d8ba43c8b13"
+    },
+    "centenario": {
+      "plusOne": 0,
+      "minusOne": 0,
+      "other": 0,
+      "glbSha256": "b093eaec390c0445b8eb0a336e83584b34f7a733d19f64bc75c962a8136a29ab"
+    },
+    "terzo": {
+      "plusOne": 0,
+      "minusOne": 0,
+      "other": 0,
+      "glbSha256": "cf5b1ca8810012a259ba7783606014ab35f207791273f4788f94e8020794c1f0"
+    },
+    "carrera": {
+      "plusOne": 470,
+      "minusOne": 470,
+      "other": 0,
+      "glbSha256": "c5619f93d1a9c4401b994cd2ebfcb8d7d56322daeec55aff3c2d650caa214c68"
+    }
+  }
+}

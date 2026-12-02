@@ -1,0 +1,120 @@
+{
+  "id": "930",
+  "bytes": 2648868,
+  "tris": 44963,
+  "wheels": {
+    "fl": {
+      "prims": 3,
+      "tris": 10116,
+      "center": [
+        0.861,
+        0.453,
+        1.615
+      ],
+      "radius": 0.365,
+      "bottom": 0.095
+    },
+    "fr": {
+      "prims": 2,
+      "tris": 10060,
+      "center": [
+        -0.861,
+        0.453,
+        1.592
+      ],
+      "radius": 0.365,
+      "bottom": 0.095
+    },
+    "rl": {
+      "prims": 2,
+      "tris": 10060,
+      "center": [
+        0.883,
+        0.453,
+        -0.982
+      ],
+      "radius": 0.358,
+      "bottom": 0.095
+    },
+    "rr": {
+      "prims": 2,
+      "tris": 10060,
+      "center": [
+        -0.883,
+        0.453,
+        -0.982
+      ],
+      "radius": 0.358,
+      "bottom": 0.095
+    }
+  },
+  "scale": 0.9949,
+  "bakedPaint": false,
+  "rig": {
+    "wheelRadius": [
+      0.363,
+      0.363,
+      0.356,
+      0.356
+    ],
+    "wheelPos": [
+      [
+        -0.857,
+        0.356,
+        -1.411
+      ],
+      [
+        0.857,
+        0.356,
+        -1.388
+      ],
+      [
+        -0.879,
+        0.356,
+        1.173
+      ],
+      [
+        0.879,
+        0.356,
+        1.173
+      ]
+    ],
+    "groundClearance": 0.1,
+    "bakedPaint": false,
+    "lampGlow": false,
+    "lampZ": [
+      -2.45,
+      2.431
+    ],
+    "logoAnchor": [
+      0,
+      0.45,
+      2.439
+    ],
+    "nitroAnchor": [
+      [
+        -0.18,
+        0.18,
+        2.269
+      ],
+      [
+        0.18,
+        0.18,
+        2.269
+      ]
+    ]
+  },
+  "glbSha256": "a8bccb37ca71a47a7874b73daa772eff45ed413bec32dc49e2af35f8a81d8e94",
+  "worldBox": {
+    "nearZ": -2.438,
+    "farZ": 2.419,
+    "topY": 1.409,
+    "tailTopY": 1.033
+  },
+  "ySpread": 0.452,
+  "spikeClamped": {
+    "nose": false,
+    "tail": false
+  },
+  "tangentSanitized": 0
+}
